@@ -53,7 +53,9 @@ export const LLM_PROVIDERS = {
   openrouter: { baseUrl: "https://openrouter.ai/api/v1", apiKeys: [...splitKeys(process.env.OPENROUTER_API_KEYS), ...splitKeys(process.env.OPENROUTER_API_KEY)], keyEnv: "OPENROUTER_API_KEYS", model: process.env.OPENROUTER_MODEL || "openrouter/free" },
   /** Ollama Cloud — key dari env OLLAMA_API_KEYS (OLLAMA_API_KEY tunggal juga dibaca). */
   ollama: { baseUrl: "https://ollama.com/v1", apiKeys: [...splitKeys(process.env.OLLAMA_API_KEYS), ...splitKeys(process.env.OLLAMA_API_KEY)], keyEnv: "OLLAMA_API_KEYS", model: process.env.OLLAMA_MODEL || "deepseek-v4.1-flash" },
+  /** MusangAPI (akun web Muse di VPS ini) — key dari env MUSANG_API_KEYS (MUSANG_API_KEY tunggal juga dibaca). */
+  musang: { baseUrl: "http://127.0.0.1:18610/v1", apiKeys: [...splitKeys(process.env.MUSANG_API_KEYS), ...splitKeys(process.env.MUSANG_API_KEY)], keyEnv: "MUSANG_API_KEYS", model: process.env.MUSANG_MODEL || "muse-spark" },
 } as const;
 export type LLMProviderId = keyof typeof LLM_PROVIDERS;
-/** Pilih provider via env LLM_PROVIDER (aria | onemin | gemini | openrouter | ollama). */
+/** Pilih provider via env LLM_PROVIDER (aria | onemin | gemini | openrouter | ollama | musang). */
 export const LLM_PROVIDER = process.env.LLM_PROVIDER || "aria";

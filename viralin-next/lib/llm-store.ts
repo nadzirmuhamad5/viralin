@@ -15,7 +15,7 @@ export type LLMFileSettings = {
   keys?: Partial<Record<LLMProviderId, string[]>>;
 };
 
-const PROVIDERS: LLMProviderId[] = ["aria", "onemin", "gemini", "openrouter", "ollama"];
+const PROVIDERS: LLMProviderId[] = ["aria", "onemin", "gemini", "openrouter", "ollama", "musang"];
 
 async function readFile(): Promise<LLMFileSettings> {
   try {
@@ -76,7 +76,7 @@ export async function resolveLLM(): Promise<ResolvedLLM> {
   const file = await readFile();
   const provider = (file.provider || LLM_PROVIDER) as LLMProviderId;
   const base = LLM_PROVIDERS[provider];
-  if (!base) throw new Error(`LLM_PROVIDER tidak dikenal: ${provider} (pilih: aria, onemin, gemini)`);
+  if (!base) throw new Error(`LLM_PROVIDER tidak dikenal: ${provider} (pilih: aria, onemin, gemini, openrouter, ollama, musang)`);
   const keysFor = (p: LLMProviderId): string[] => {
     const fk = file.keys?.[p];
     return fk && fk.length ? fk : [...LLM_PROVIDERS[p].apiKeys];
@@ -93,6 +93,7 @@ export async function resolveLLM(): Promise<ResolvedLLM> {
       gemini: keysFor("gemini").length,
       openrouter: keysFor("openrouter").length,
       ollama: keysFor("ollama").length,
+      musang: keysFor("musang").length,
     },
   };
 }
