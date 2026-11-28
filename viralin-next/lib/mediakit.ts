@@ -1,5 +1,6 @@
 /** Kotak peralatan media bersama: sumber video, whisper, TTS, render klip, LLM & gambar gratis. */
-import { promises as fs } from "fs";
+import { promises as fs, statSync, readdirSync } from "fs";
+import os from "os";
 import path from "path";
 import { createHash, randomBytes } from "crypto";
 import { run, tailErr } from "./exec";
@@ -237,17 +238,53 @@ export async function fetchVttSubs(
   return segs.length ? segs : null;
 }
 
-/** Sintesis TTS (edge-tts) → file audio. */
+/** Cari voice Piper lokal: env PIPER_VOICE (file .onnx) atau folder
+ *  PIPER_VOICES_DIR / ~/piper-voices — ambil file .onnx pertama.
+ *  Tidak ada → null (pemanggil fallback ke edge-tts). */
+export function resolvePiperVoice(): string | null {
+  const explicit = process.env.PIPER_VOICE || "";
+  if (explicit) {
+    try {
+      if (statSync(explicit).isFile()) return explicit;
+    } catch { /* lanjut cari folder */ }
+  }
+  const dir = process.env.PIPER_VOICES_DIR || path.join(os.homedir(), "piper-voices");
+  try {
+    const files = readdirSync(dir).filter((f) => f.endsWith(".onnx")).sort();
+    if (files.length) return path.join(dir, files[0]);
+  } catch { /* tidak ada */ }
+  return null;
+}
+
+/** Sintesis TTS → file audio. Default edge-tts (online); engine "piper" pakai
+ *  voice lokal offline — kalau tidak ada voice, fallback ke edge-tts.
+ *  Piper mengabaikan rate/pitch (prosody edge-tts). */
 export async function ttsSynth(
   text: string,
   voice: string,
   out: string,
   rate = "+0%",
   log: (l: string) => void,
-  pitch = "+0Hz"
+  pitch = "+0Hz",
+  engine: "edge" | "piper" = "edge"
 ): Promise<void> {
   const txtFile = out + ".txt";
   await fs.writeFile(txtFile, text, "utf8");
+  if (engine === "piper") {
+    const model = resolvePiperVoice();
+    if (!model) {
+      log("[tts] Piper: tidak ada voice lokal (PIPER_VOICE / ~/piper-voices) — fallback ke edge-tts");
+    } else {
+      log(`[tts] Piper offline · ${path.basename(model)} · ${text.length} karakter… (rate/pitch tidak dipakai Piper)`);
+      const worker = path.join(process.cwd(), "worker", "piper_tts.py");
+      const r = await run([PY, worker, "--model", model, "--text-file", txtFile, "--out", out], {
+        env: ENV, timeout: 300_000,
+      });
+      await fs.rm(txtFile, { force: true });
+      if (r.code !== 0) throw new Error("piper gagal: " + tailErr(r.stderr));
+      return;
+    }
+  }
   const worker = path.join(process.cwd(), "worker", "tts.py");
   log(`[tts] ${voice} · ${text.length} karakter…`);
   const r = await run([PY, worker, "--voice", voice, "--text-file", txtFile, "--out", out, `--rate=${rate}`, `--pitch=${pitch}`], {

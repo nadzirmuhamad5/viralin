@@ -84,6 +84,12 @@ export const TOOLS: ToolDef[] = [
           { value: "en-US-AndrewMultilingualNeural", label: "Andrew — multibahasa" },
           { value: "en-US-AvaMultilingualNeural", label: "Ava — multibahasa" },
         ] },
+      { key: "tts", label: "Mesin suara", type: "select", default: "edge",
+        options: [
+          { value: "edge", label: "Edge TTS (online, suara Indonesia)" },
+          { value: "piper", label: "Piper offline (butuh voice di server)" },
+        ],
+        hint: "Piper jalan lokal tanpa internet; kalau tidak ada voice di server, otomatis fallback ke Edge TTS." },
       { key: "bg", label: "Background", type: "select", default: "ai",
         options: [
           { value: "ai", label: "Gambar AI (z-ai)" }, { value: "gradient", label: "Gradient polos" },
@@ -203,6 +209,12 @@ export const TOOLS: ToolDef[] = [
           { value: "id-ID-ArdiNeural", label: "Ardi — Pria 🇮🇩" },
           { value: "id-ID-GadisNeural", label: "Gadis — Wanita 🇮🇩" },
         ] },
+      { key: "tts", label: "Mesin suara", type: "select", default: "edge",
+        options: [
+          { value: "edge", label: "Edge TTS (online, suara Indonesia)" },
+          { value: "piper", label: "Piper offline (butuh voice di server)" },
+        ],
+        hint: "Piper jalan lokal tanpa internet; kalau tidak ada voice di server, otomatis fallback ke Edge TTS." },
       { key: "vostyle", label: "Gaya voice-over", type: "select", default: "netral",
         options: [
           { value: "netral", label: "Netral — jelas & santai" },

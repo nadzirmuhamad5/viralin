@@ -22,7 +22,7 @@ export async function run(ctx: ToolCtx): Promise<void> {
   }
   job.texts!.push({ label: "Naskah voiceover", body: naskah });
   const speech = path.join(dir, "speech.mp3");
-  await mk.ttsSynth(naskah, inputs.voice || "id-ID-ArdiNeural", speech, "+0%", log);
+  await mk.ttsSynth(naskah, inputs.voice || "id-ID-ArdiNeural", speech, "+0%", log, "+0Hz", inputs.tts === "piper" ? "piper" : "edge");
   const wav = await mk.extractAudio(speech, dir);
   const info = await mk.transcribe(wav, dir, log);
   const words: Word[] = info.segments.flatMap((s) => s.words || []);
