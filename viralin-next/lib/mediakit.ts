@@ -384,9 +384,13 @@ export function extractJson<T>(s: string): T {
   }
 }
 
-/** Gambar dari teks via 1min.ai (IMAGE_GENERATOR, Flux Schnell = paling murah).
+/** Gambar dari teks via 1min.ai (IMAGE_GENERATOR).
  *  Key 1min.ai dari Pengaturan/env (provider onemin). Model bisa ditimpa via
- *  env ONEMIN_IMAGE_MODEL (mis. ideogram-3 — promptObject-nya ikut menyesuaikan).
+ *  env ONEMIN_IMAGE_MODEL (mis. flux-schnell — promptObject-nya ikut menyesuaikan).
+ *  Default ideogram-3: Flux Schnell DITOLAK 1min.ai sejak 29 Nov 2026
+ *  (400 UNSUPPORTED_MODEL untuk IMAGE_GENERATOR); ideogram-3 adalah model
+ *  yang dipakai sebelum Flux dan format promptObject-nya sudah didukung.
+ *  Biaya ideogram-3 ~90.000 kredit/gambar (Flux dulu 9.000).
  *  `size` "WxH" dipetakan ke aspect ratio Flux terdekat; tanpa size → 9:16. */
 export async function zaiImage(
   prompt: string,
@@ -397,7 +401,7 @@ export async function zaiImage(
   log?.("[ai] membuat gambar (1min.ai image)…");
   const apiKeys = await getProviderKeys("onemin");
   if (!apiKeys.length) throw new Error("key 1min.ai belum dipasang — isi di Pengaturan → Provider LLM → onemin");
-  const model = process.env.ONEMIN_IMAGE_MODEL || "black-forest-labs/flux-schnell";
+  const model = process.env.ONEMIN_IMAGE_MODEL || "ideogram-3";
   const isFlux = model.includes("flux");
   // aspect ratio Flux terdekat dari "WxH" (hanya 768x1344 = 9:16 yang dipakai sekarang)
   const ratios: Array<[number, string]> = [[1, "1:1"], [16 / 9, "16:9"], [9 / 16, "9:16"], [3 / 2, "3:2"], [2 / 3, "2:3"], [4 / 5, "4:5"], [5 / 4, "5:4"]];
