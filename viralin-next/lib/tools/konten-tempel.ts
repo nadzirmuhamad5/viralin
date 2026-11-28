@@ -4,6 +4,7 @@ import { promises as fs } from "fs";
 import path from "path";
 import * as mk from "../mediakit";
 import { fetchBroll, extractBrollKeyword } from "../broll";
+import { fetchOpenverseImage, fetchOpenverseAudio } from "../openverse";
 import { run as runCmd, tailErr } from "../exec";
 import { buildAss, type Word } from "../captions";
 import { thumb, type ToolCtx } from "./_shared";
@@ -35,6 +36,19 @@ export async function run(ctx: ToolCtx): Promise<void> {
   if (bgMode === "ai") {
     bgFile = path.join(dir, "bg.png");
     await mk.zaiImage(bgPrompt, bgFile, log);
+  } else if (bgMode === "openverse") {
+    const keyword = await extractBrollKeyword(naskah, inputs.topik || "", log);
+    log(`[openverse] keyword: ${keyword}`);
+    const ov = await fetchOpenverseImage(keyword, dir, log);
+    if (ov) {
+      bgFile = ov.file;
+      if (ov.attribution) job.texts!.push({ label: "Atribusi gambar Openverse", body: ov.attribution });
+    } else {
+      // stok gagal → jangan gagalkan job, fallback ke gambar AI
+      log("[openverse] gagal, fallback ke gambar AI");
+      bgFile = path.join(dir, "bg.png");
+      await mk.zaiImage(bgPrompt, bgFile, log);
+    }
   } else if (bgMode.startsWith("broll")) {
     const keyword = await extractBrollKeyword(naskah, inputs.topik || "", log);
     log(`[broll] keyword: ${keyword}`);
@@ -55,6 +69,18 @@ export async function run(ctx: ToolCtx): Promise<void> {
       "-i", `gradients=s=720x1440:c0=0x050505:c1=0x123524:duration=1`, "-frames:v", "1", bgFile]);
     if (g.code !== 0) throw new Error("gradient gagal: " + tailErr(g.stderr));
   }
+  // BGM Openverse (opsional): musik bebas lisensi di bawah narasi, volume pelan.
+  // Tidak ketemu / gagal → lanjut tanpa musik (job tidak gagal).
+  let bgmFile = "";
+  if ((inputs.bgm || "tidak") === "openverse") {
+    const ovBgm = await fetchOpenverseAudio(inputs.topik || naskah.slice(0, 60), dir, log);
+    if (ovBgm) {
+      bgmFile = ovBgm.file;
+      if (ovBgm.attribution) job.texts!.push({ label: "Atribusi musik Openverse", body: ovBgm.attribution });
+    } else {
+      log("[openverse] BGM tidak ketemu — lanjut tanpa musik");
+    }
+  }
   // ass pakai whisper word times relatif audio → langsung
   const ass = buildAss(words, { presetId, clipStart: 0, clipEnd: dur });
   const assPath = path.join(dir, "content.ass");
@@ -67,10 +93,17 @@ export async function run(ctx: ToolCtx): Promise<void> {
   const vf = bgIsVideo
     ? `crop=w='trunc(min(iw,ih*9/16)/2)*2':h=ih,scale=540:960,subtitles=filename='${assPath}':fontsdir='${mk.FONTS_DIR}'`
     : `scale=540:960,subtitles=filename='${assPath}':fontsdir='${mk.FONTS_DIR}'`;
+  // dengan BGM: musik di-loop, volume 0.15, di-mix dengan narasi lalu fade-out bareng.
+  // (input BGM ditambahkan di command di bawah sebagai input ke-2; filter memakai [2:a])
+  const audioArgs = bgmFile
+    ? ["-filter_complex",
+       `[2:a]volume=0.15[bgm];[1:a][bgm]amix=inputs=2:duration=first:dropout_transition=0,afade=t=out:st=${Math.max(dur - 0.8, 0)}:d=0.8[aout]`,
+       "-map", "0:v", "-map", "[aout]"]
+    : ["-map", "0:v", "-map", "1:a", "-af", "afade=t=out:st=" + Math.max(dur - 0.8, 0) + ":d=0.8"];
   const r = await runCmd(["ffmpeg", "-y", "-hide_banner", ...bgArgs, "-i", speech,
+    ...(bgmFile ? ["-stream_loop", "-1", "-i", bgmFile] : []),
     "-t", String(dur),
-    "-vf", vf, "-map", "0:v", "-map", "1:a",
-    "-af", "afade=t=out:st=" + Math.max(dur - 0.8, 0) + ":d=0.8",
+    "-vf", vf, ...audioArgs,
     "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-c:a", "aac", "-b:a", "160k",
     "-pix_fmt", "yuv420p", "-shortest", "-movflags", "+faststart", out]);
   if (r.code !== 0) throw new Error("render konten gagal: " + tailErr(r.stderr));

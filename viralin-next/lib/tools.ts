@@ -93,10 +93,17 @@ export const TOOLS: ToolDef[] = [
       { key: "bg", label: "Background", type: "select", default: "ai",
         options: [
           { value: "ai", label: "Gambar AI (z-ai)" }, { value: "gradient", label: "Gradient polos" },
+          { value: "openverse", label: "Stok Openverse (foto gratis, CC)" },
           { value: "broll-auto", label: "B-Roll video (otomatis: YouTube → Pexels)" },
           { value: "broll-yt", label: "B-Roll YouTube" },
           { value: "broll-pexels", label: "B-Roll Pexels (butuh PEXELS_API_KEY)" },
         ] },
+      { key: "bgm", label: "Musik latar (BGM)", type: "select", default: "tidak",
+        options: [
+          { value: "tidak", label: "Tidak ada musik" },
+          { value: "openverse", label: "Musik Openverse (gratis, CC)" },
+        ],
+        hint: "Musik bebas lisensi dicari dari topik, diputar pelan di bawah narasi. Atribusi dicatat di hasil job." },
       { key: "preset", label: "Gaya caption", type: "select", default: "bold-impact",
         options: [], hint: "Diisi otomatis dari picker preset." },
     ],
