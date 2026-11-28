@@ -225,7 +225,10 @@ export async function fetchVttSubs(
       url, cookies, log
     );
   } catch {
-    return null; // tidak ada subtitle / gagal — pemanggil lanjut ke Whisper
+    // yt-dlp gagal (mis. bot-check di semua varian client) — tapi file subtitle
+    // kadang sudah terunduh oleh percobaan sebelumnya; jangan langsung menyerah,
+    // lanjut cek file di bawah. Kalau tidak ada file, pemanggil lanjut ke Whisper.
+    log("[sub] yt-dlp gagal — cek file subtitle yang mungkin sudah terunduh…");
   }
   // yt-dlp menulis subs.<lang>.vtt (atau subs.<lang>.auto.vtt); utamakan id
   const files = await fs.readdir(dir).catch(() => [] as string[]);
