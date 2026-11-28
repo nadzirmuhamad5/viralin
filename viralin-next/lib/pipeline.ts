@@ -472,22 +472,39 @@ function wordsFromSegs(segs: Seg[]): Word[] {
   return out;
 }
 
-/** Face-track ala ClipFlow (worker YuNet -> file sendcmd): {cmdFile, x0} atau
- *  null kalau gagal / tidak ada wajah (pemanggil pakai center crop). */
-async function faceTrackCmd(segSrc: string, dir: string, cid: string): Promise<{ cmdFile: string; x0: number } | null> {
+/** Face-track ala ClipFlow (worker YuNet + TrackerMIL -> trajektori JSON):
+ *  {trajFile, x0} atau null kalau gagal / tidak ada wajah (pemanggil pakai
+ *  center crop). Trajektori dipakai MoviePy buat crop per-frame (smooth). */
+async function faceTrackCmd(segSrc: string, dir: string, cid: string): Promise<{ trajFile: string; x0: number } | null> {
   try {
     const worker = path.join(process.cwd(), "worker", "face_track.py");
     const cmdFile = path.join(dir, `face-${cid}.cmd`);
-    const r = await run([PY, worker, segSrc, "--out", cmdFile], { env: ENV, timeout: 120_000 });
+    const trajFile = path.join(dir, `face-${cid}.json`);
+    const r = await run([PY, worker, segSrc, "--out", cmdFile, "--traj", trajFile], { env: ENV, timeout: 120_000 });
     if (r.code !== 0) return null;
     const last = r.stdout.trim().split("\n").pop() || "{}";
     const info = JSON.parse(last) as { samples?: number; faces?: number; x0?: number };
     if (!info.faces || info.x0 == null) return null;
-    const st = await fs.stat(cmdFile).catch(() => null);
+    const st = await fs.stat(trajFile).catch(() => null);
     if (!st || !st.size) return null;
-    return { cmdFile, x0: info.x0 };
+    await fs.rm(cmdFile, { force: true });
+    return { trajFile, x0: info.x0 };
   } catch {
     return null;
+  }
+}
+
+/** Crop MoviePy: segmen + trajektori -> video 9:16 (540x960) smooth per-frame.
+ *  Gagal -> null (pemanggil fallback ke ffmpeg center-crop). */
+async function moviepyCrop(segSrc: string, trajFile: string, out: string): Promise<boolean> {
+  try {
+    const worker = path.join(process.cwd(), "worker", "moviepy_crop.py");
+    const r = await run([PY, worker, segSrc, "--traj", trajFile, "--out", out], { env: ENV, timeout: 180_000 });
+    if (r.code !== 0) return false;
+    const st = await fs.stat(out).catch(() => null);
+    return !!st && st.size > 0;
+  } catch {
+    return false;
   }
 }
 
@@ -692,27 +709,40 @@ export async function runJob(job: Job): Promise<void> {
         if (f.startsWith(`seg-${i}.`)) segSrc = path.join(dir, f);
       }
       if (!segSrc) throw new Error(`segmen ${i + 1} tidak terunduh`);
-      // face-track (YuNet + sendcmd): crop x mengikuti wajah; gagal/tanpa wajah -> center crop
+      // face-track (YuNet + TrackerMIL -> MoviePy): crop x per-frame, smooth.
+      // Gagal/tanpa wajah -> ffmpeg center crop (jalur lama).
       const face = await faceTrackCmd(segSrc, dir, cid);
       if (face) pushLog(job, `[facetrack] klip ${i + 1}: wajah terlacak (x awal ${face.x0})`, true);
+      let renderSrc = segSrc;
+      let cropped = "";
+      if (face) {
+        cropped = path.join(dir, `crop-${cid}.mp4`);
+        if (await moviepyCrop(segSrc, face.trajFile, cropped)) {
+          renderSrc = cropped;
+        } else {
+          pushLog(job, `[facetrack] klip ${i + 1}: MoviePy gagal, fallback ffmpeg`, true);
+          await fs.rm(cropped, { force: true });
+          cropped = "";
+        }
+      }
       const vf =
-        (face ? `sendcmd=f='${face.cmdFile}',` : "") +
-        (face
-          ? `crop=w='trunc(min(iw,ih*9/16)/2)*2':h=ih:x=${face.x0},scale=540:960`
+        (cropped
+          ? ""
           : "crop=w='trunc(min(iw,ih*9/16)/2)*2':h=ih,scale=540:960") +
         (capAss
-          ? `,subtitles=filename='${capAss}':fontsdir='${FONTS_DIR}'`
+          ? `${cropped ? "" : ","}subtitles=filename='${capAss}':fontsdir='${FONTS_DIR}'`
           : "");
       // segmen sudah sepanjang klip — render langsung tanpa -ss/-t
       const rr = await run([
-        "ffmpeg", "-y", "-i", segSrc,
-        "-vf", vf,
+        "ffmpeg", "-y", "-i", renderSrc,
+        ...(vf ? ["-vf", vf] : []),
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
         "-movflags", "+faststart", path.join(dir, file),
       ]);
       if (capAss && process.env.VL_KEEP_ASS !== "1") await fs.rm(capAss, { force: true });
-      if (face) await fs.rm(face.cmdFile, { force: true });
+      if (face) await fs.rm(face.trajFile, { force: true });
+      if (cropped) await fs.rm(cropped, { force: true });
       if (rr.code !== 0) throw new Error("render klip gagal: " + tailErr(rr.stderr));
       // potong senyap (opsional) — sebelum thumbnail supaya thumb dari klip final
       if (silenceOn) {

@@ -25,7 +25,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("video")
     ap.add_argument("--out", required=True, help="file sendcmd ffmpeg")
-    ap.add_argument("--interval", type=float, default=0.1, help="detik antar sampel")
+    ap.add_argument("--traj", help="file trajektori JSON buat MoviePy (opsional)")
+    ap.add_argument("--interval", type=float, default=0.2, help="detik antar sampel")
     a = ap.parse_args()
 
     try:
@@ -84,39 +85,64 @@ def main() -> None:
     if box0 is None:
         print("[facetrack] tidak ada wajah di frame awal", file=sys.stderr)
         raise SystemExit(4)
+    # Tracker jalan di frame downscale 480px (konsisten dgn update loop).
+    track_w = 480
+    tscale = track_w / w if w > track_w else 1.0
+    th = max(2, int(h * tscale))
+    first_small = cv2.resize(frame, (track_w, th)) if tscale < 1 else frame
+    box0s = (int(box0[0] * tscale), int(box0[1] * tscale),
+             int(box0[2] * tscale), int(box0[3] * tscale)) if tscale < 1 else box0
     tracker = cv2.TrackerMIL_create()
-    tracker.init(frame, box0)
+    tracker.init(first_small, box0s)
 
     cur = float(center_x)
     lines: list[str] = []
     faces = 0
     samples = 0
-    t = 0.0
-    while t <= dur:
-        cap.set(cv2.CAP_PROP_POS_MSEC, t * 1000)
+    points = []
+    # CEPAT: baca sequential (tanpa seek — seek per sampel decode ulang dari
+    # keyframe, itu biang lambatnya) + tracking di frame downscale 480px.
+    # Koordinat dikali balik ke resolusi asli. Sampel tiap a.interval.
+    # frame pertama sudah dibaca di atas -> frame_idx mulai dari 1.
+    frame_idx = 1
+    next_t = 0.0
+    while True:
         ok, frame = cap.read()
         if not ok:
             break
+        t = frame_idx / fps if fps else 0.0
+        frame_idx += 1
+        if t < next_t - 1e-9:
+            continue
+        next_t += a.interval
         samples += 1
-        ok2, box = tracker.update(frame)
+        small = cv2.resize(frame, (track_w, th)) if tscale < 1 else frame
+        ok2, box = tracker.update(small)
         if not ok2:
             # tracker kehilangan wajah -> deteksi ulang, init ulang
             box = detect_box(frame)
             if box is not None:
                 tracker = cv2.TrackerMIL_create()
-                tracker.init(frame, box)
+                tracker.init(small, (int(box[0] * tscale), int(box[1] * tscale),
+                                     int(box[2] * tscale), int(box[3] * tscale)))
                 ok2 = True
         if ok2 and box is not None:
             faces += 1
-            target = even(int(min(max(box_cx(box) - crop_w / 2, 0), max_x)))
+            # box dari tracker ada di koordinat downscale -> kali balik
+            bcx = (box[0] + box[2] / 2) / tscale if tscale < 1 else box_cx(box)
+            target = even(int(min(max(bcx - crop_w / 2, 0), max_x)))
             if abs(target - cur) > dead:
                 cur += (target - cur) * 0.15
         lines.append(f"{t:.2f} crop x {even(int(round(cur)))};")
-        t += a.interval
+        points.append([round(t, 2), even(int(round(cur)))])
     cap.release()
 
     with open(a.out, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
+    if a.traj:
+        with open(a.traj, "w", encoding="utf-8") as f:
+            json.dump({"w": w, "h": h, "crop_w": crop_w, "fps": fps,
+                       "points": points}, f)
     x0 = None
     if lines:
         try:
