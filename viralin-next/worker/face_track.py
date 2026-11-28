@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Worker face-track klip-ai: video -> file sendcmd ffmpeg (crop x mengikuti wajah).
-Port dari ClipFlow effects/crop.py auto_track_face_crop: Kalman filter 1D +
-dead-zone + lerp (tanpa speaker/pipe-frame — crop tetap dikerjakan ffmpeg
-via sendcmd). Detektor YuNet (cv2.FaceDetectorYN, bawaan OpenCV 5) + model
-ONNX di samping script ini. Kalau cv2 / model / video tidak ada -> exit
-non-zero (pemanggil fallback ke center crop, pipeline tetap jalan).
+Deteksi YuNet sekali di awal, lalu TrackerMIL OpenCV mengikuti kotak wajah
+tiap sampel (tanpa Kalman — Kalman velocity bikin crop ngesot terus).
+Kalau tracker kehilangan wajah -> deteksi ulang YuNet dan init ulang.
+Dead-zone + lerp ala ClipFlow (tripod: kamera diam sampai wajah bergeser
+jauh). Kalau cv2 / model / video tidak ada -> exit non-zero (pemanggil
+fallback ke center crop, pipeline tetap jalan).
 Output: file sendcmd ("<t> crop x <n>" per baris) + JSON ringkas ke stdout
 {"samples": N, "faces": M, "x0": int|None}; log ke stderr."""
 import argparse
@@ -29,9 +30,8 @@ def main() -> None:
 
     try:
         import cv2
-        import numpy as np
     except ImportError as e:
-        print(f"[facetrack] opencv/numpy tidak tersedia: {e}", file=sys.stderr)
+        print(f"[facetrack] opencv tidak tersedia: {e}", file=sys.stderr)
         raise SystemExit(2)
     if not os.path.exists(MODEL):
         print("[facetrack] model YuNet tidak ditemukan", file=sys.stderr)
@@ -56,19 +56,37 @@ def main() -> None:
     crop_w = int(min(w, h * 9 / 16) // 2 * 2)
     max_x = max(0, w - crop_w)
     center_x = even(max_x // 2)
-    # Tripod effect (ClipFlow): kamera diam sampai wajah bergeser >22% lebar
-    # crop — dead-zone kecil (5% dulu) bikin kamera kejar noise deteksi.
+    # Tripod effect (ClipFlow): kamera diam sampai wajah bergeser >22% lebar crop.
     dead = max(4, int(crop_w * 0.22))
-    # Kalman 1D untuk x wajah (ClipFlow): state (x, dx), ukur x; R=1.0 =
-    # smoothing berat, Q=1e-4. Tanpa ini, lerp mengejar target yang berisik.
-    kalman = cv2.KalmanFilter(2, 1, 0)
-    kalman.transitionMatrix = np.array([[1., 1.], [0., 1.]], np.float32)
-    kalman.measurementMatrix = np.array([[1., 0.]], np.float32)
-    kalman.processNoiseCov = np.array([[1e-4, 0.], [0., 1e-4]], np.float32)
-    kalman.measurementNoiseCov = np.array([[1.0]], np.float32)
-    kalman.errorCovPost = np.array([[1., 0.], [0., 1.]], np.float32)
-    kalman.statePre = np.array([[float(center_x)], [0.]], np.float32)
-    kalman.statePost = np.array([[float(center_x)], [0.]], np.float32)
+
+    def detect_box(frame):
+        """Kotak wajah terbesar (x, y, w, h) skala penuh, atau None."""
+        scale = 480 / h if h > 480 else 1.0
+        small = cv2.resize(frame, (int(w * scale), int(h * scale))) if scale < 1 else frame
+        detector.setInputSize((small.shape[1], small.shape[0]))
+        _, res = detector.detect(small)  # OpenCV 5: (retval, faces)
+        if res is None or not len(res):
+            return None
+        best = max(res, key=lambda r: r[2] * r[3])
+        return (int(best[0] / scale), int(best[1] / scale),
+                int(best[2] / scale), int(best[3] / scale))
+
+    def box_cx(box):
+        return box[0] + box[2] / 2
+
+    # deteksi awal -> init tracker
+    cap.set(cv2.CAP_PROP_POS_MSEC, 0)
+    ok, frame = cap.read()
+    if not ok:
+        print("[facetrack] frame pertama tidak bisa dibaca", file=sys.stderr)
+        raise SystemExit(3)
+    box0 = detect_box(frame)
+    if box0 is None:
+        print("[facetrack] tidak ada wajah di frame awal", file=sys.stderr)
+        raise SystemExit(4)
+    tracker = cv2.TrackerMIL_create()
+    tracker.init(frame, box0)
+
     cur = float(center_x)
     lines: list[str] = []
     faces = 0
@@ -80,24 +98,19 @@ def main() -> None:
         if not ok:
             break
         samples += 1
-        # deteksi di 480p (cepat); koordinat dikembalikan ke ukuran asli
-        scale = 480 / h if h > 480 else 1.0
-        small = cv2.resize(frame, (int(w * scale), int(h * scale))) if scale < 1 else frame
-        detector.setInputSize((small.shape[1], small.shape[0]))
-        _, res = detector.detect(small)  # OpenCV 5: (retval, faces)
-        kalman.predict()
-        if res is not None and len(res):
-            # wajah terbesar = pembicara utama
-            best = max(res, key=lambda r: r[2] * r[3])
-            cx = (best[0] + best[2] / 2) / scale
-            kalman.correct(np.array([[np.float32(cx)]]))
+        ok2, box = tracker.update(frame)
+        if not ok2:
+            # tracker kehilangan wajah -> deteksi ulang, init ulang
+            box = detect_box(frame)
+            if box is not None:
+                tracker = cv2.TrackerMIL_create()
+                tracker.init(frame, box)
+                ok2 = True
+        if ok2 and box is not None:
             faces += 1
-        # estimasi halus (bukan hasil deteksi mentah yang berisik)
-        predicted_x = float(kalman.predict()[0][0])
-        target = even(int(min(max(predicted_x - crop_w / 2, 0), max_x)))
-        if abs(target - cur) > dead:
-            # lerp 0.15 per sampel 0.1 dtk ≈ lerp 0.05/frame ClipFlow (30fps)
-            cur += (target - cur) * 0.15
+            target = even(int(min(max(box_cx(box) - crop_w / 2, 0), max_x)))
+            if abs(target - cur) > dead:
+                cur += (target - cur) * 0.15
         lines.append(f"{t:.2f} crop x {even(int(round(cur)))};")
         t += a.interval
     cap.release()
