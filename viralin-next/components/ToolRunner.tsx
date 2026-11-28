@@ -26,6 +26,8 @@ export default function ToolRunner({ tool }: { tool: ToolDef }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const hasSource = tool.fields.some((f) => f.key === "source");
+  // konten-tempel tak punya field source tapi butuh cookies untuk B-Roll YouTube
+  const needsCookies = hasSource || tool.id === "konten-tempel";
   // akun cookies dikelola di halaman Pengaturan — tool hanya memilih nama akun
   const [cookieAccs, setCookieAccs] = useState<CookieAcc[]>([]);
   const [cookieAcc, setCookieAcc] = useState("");
@@ -39,12 +41,12 @@ export default function ToolRunner({ tool }: { tool: ToolDef }) {
 
   // daftar akun cookies dari Pengaturan (isinya tak pernah dikirim ke browser)
   useEffect(() => {
-    if (!hasSource) return;
+    if (!needsCookies) return;
     fetch("/api/settings/cookies", { cache: "no-store" })
       .then((r) => r.json())
       .then((j) => setCookieAccs(j.accounts || []))
       .catch(() => {});
-  }, [hasSource]);
+  }, [needsCookies]);
 
   /** Upload ke POST /api/upload — dipakai untuk field source (ambil `ref`)
    *  dan file cookies (ambil `uploadId`). Beda hanya di penanganan responsnya. */
@@ -173,7 +175,7 @@ export default function ToolRunner({ tool }: { tool: ToolDef }) {
               {f.hint && <em className="fhint">{f.hint}</em>}
             </label>
           ))}
-          {hasSource && (
+          {needsCookies && (
             <label className="fld" key="cookies_account">
               <span>Akun cookies (opsional)</span>
               <select
