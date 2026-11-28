@@ -150,6 +150,27 @@ function pickProposals(segs: Seg[], cuts: number[], dur: number, maxClips = 6): 
 /** Setting AI clipper (ala ClipFlow: min score, maks klip, durasi min/maks).
  *  Dibaca dari form tool (job.inputs); nilai tidak valid → default. */
 export type ClipSettings = { minScore: number; maxClips: number; minDur: number; maxDur: number };
+
+/** Potong senyap ON kalau form klip-ai memilih silence=ya (default OFF — perilaku lama). */
+export function silenceEnabled(inputs?: Record<string, string>): boolean {
+  return inputs?.silence === "ya";
+}
+
+const AUTO_EDITOR = process.env.VL_AUTO_EDITOR || "auto-editor";
+
+/** Potong bagian senyap dari klip jadi pakai auto-editor (mode audio default,
+ *  margin 0.3s). Return true kalau file hasil valid — pemanggil yang ganti file asli.
+ *  Gagal / binary tidak ada → false, klip asli tetap dipakai (tidak pernah gagalkan job). */
+export async function trimSilence(src: string, out: string, log: (l: string) => void): Promise<boolean> {
+  const r = await run([AUTO_EDITOR, src, "--edit", "audio", "--margin", "0.3s", "--no-open", "-o", out], { timeout: 600_000 });
+  if (r.code !== 0) {
+    log(`[silence] auto-editor gagal — pakai klip asli (${tailErr(r.stderr).slice(0, 100)})`);
+    return false;
+  }
+  const st = await fs.stat(out).catch(() => null);
+  if (!st || st.size < 10_000) return false;
+  return true;
+}
 export function clipSettings(inputs?: Record<string, string>): ClipSettings {
   const num = (v: string | undefined, def: number, lo: number, hi: number) => {
     const n = Number(v);
@@ -582,6 +603,17 @@ export async function runJob(job: Job): Promise<void> {
     setStage(job, "render", "run");
     const presetId = job.captionPreset || DEFAULT_PRESET;
     pushLog(job, `[render] preset caption: ${presetId}`, true);
+    // silence removal (auto-editor) — cek binary sekali; tidak ada → setting diabaikan
+    let silenceOn = silenceEnabled(job.inputs);
+    if (silenceOn) {
+      const v = await run([AUTO_EDITOR, "--version"], { timeout: 30_000 });
+      if (v.code !== 0) {
+        pushLog(job, "[silence] auto-editor tidak ditemukan di server — dilewati", true);
+        silenceOn = false;
+      } else {
+        pushLog(job, "[silence] potong senyap aktif (auto-editor)", true);
+      }
+    }
     const words = allWords(segs);
     const clips: Clip[] = [];
     for (let i = 0; i < proposals.length; i++) {
@@ -635,6 +667,19 @@ export async function runJob(job: Job): Promise<void> {
       ]);
       if (capAss && process.env.VL_KEEP_ASS !== "1") await fs.rm(capAss, { force: true });
       if (rr.code !== 0) throw new Error("render klip gagal: " + tailErr(rr.stderr));
+      // potong senyap (opsional) — sebelum thumbnail supaya thumb dari klip final
+      if (silenceOn) {
+        const trimmed = path.join(dir, `trim-${cid}.mp4`);
+        const clipPath = path.join(dir, file);
+        if (await trimSilence(clipPath, trimmed, (l) => pushLog(job, l))) {
+          const before = (await fs.stat(clipPath)).size;
+          const after = (await fs.stat(trimmed)).size;
+          await fs.rename(trimmed, clipPath);
+          pushLog(job, `[silence] klip ${i + 1}: senyap dipotong ${(before / 1e6).toFixed(2)} → ${(after / 1e6).toFixed(2)} MB`, true);
+        } else {
+          await fs.rm(trimmed, { force: true });
+        }
+      }
       await run([
         "ffmpeg", "-y", "-ss", "1", "-i", path.join(dir, file),
         "-frames:v", "1", "-vf", "scale=180:320", path.join(dir, thumb),

@@ -47,6 +47,12 @@ export const TOOLS: ToolDef[] = [
         hint: "Maksimal klip yang dibuat per video." },
       { key: "min_dur", label: "Durasi klip min (detik)", type: "number", default: "15" },
       { key: "max_dur", label: "Durasi klip maks (detik)", type: "number", default: "45" },
+      { key: "silence", label: "Potong bagian senyap", type: "select", default: "tidak",
+        options: [
+          { value: "tidak", label: "Tidak — klip apa adanya" },
+          { value: "ya", label: "Ya — hapus jeda senyap (auto-editor)" },
+        ],
+        hint: "Butuh auto-editor di server. Klip di-render ulang tanpa bagian senyap; kalau gagal, klip asli tetap dipakai." },
     ],
   },
   {
