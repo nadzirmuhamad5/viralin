@@ -27,12 +27,12 @@ export function brollCacheFile(keyword: string, source: BrollSource): string {
 }
 
 /** Ambil URL video dari hasil yt-dlp --dump-single-json (ytsearch). */
-export function pickSearchVideoUrls(data: { entries?: Array<{ id?: string }> }): string[] {
+export function pickSearchVideoUrls(data: { entries?: Array<{ id?: string }> }, max = 3): string[] {
   const out: string[] = [];
   for (const e of data?.entries || []) {
     const id = String(e?.id || "");
     if (/^[A-Za-z0-9_-]{11}$/.test(id)) out.push(`https://www.youtube.com/watch?v=${id}`);
-    if (out.length >= 3) break;
+    if (out.length >= max) break;
   }
   return out;
 }
@@ -57,58 +57,70 @@ async function findBrollFile(dir: string, base: string): Promise<string | null> 
   return null;
 }
 
-/** YouTube: cari video, unduh segmen awal (HLS, pola yang sama dengan pipeline.ts). */
-async function fetchBrollYouTube(keyword: string, outBase: string, dir: string, log: Log): Promise<string | null> {
+/** YouTube: cari video, unduh segmen awal (HLS, pola yang sama dengan pipeline.ts) dari tiap video — maks `count`. */
+async function fetchBrollYouTube(keyword: string, outBase: string, dir: string, log: Log, count = 1): Promise<string[]> {
+  const found: string[] = [];
   try {
+    const n = Math.max(count + 2, 3);
     const s = await run(
       [YTDLP, "--no-playlist", "--dump-single-json", "--no-download", "--no-warnings",
-        "--playlist-end", "3", `ytsearch3:${keyword}`],
+        "--playlist-end", String(n), `ytsearch${n}:${keyword}`],
       { env: { ...process.env, PYTHONPATH: DEPS }, timeout: 60_000 }
     );
-    if (s.code !== 0) { log("[broll] YouTube: pencarian gagal"); return null; }
-    const urls = pickSearchVideoUrls(JSON.parse(s.stdout));
-    if (!urls.length) { log("[broll] YouTube: tidak ada hasil"); return null; }
-    for (const url of urls) {
+    if (s.code !== 0) { log("[broll] YouTube: pencarian gagal"); return found; }
+    const urls = pickSearchVideoUrls(JSON.parse(s.stdout), n);
+    if (!urls.length) { log("[broll] YouTube: tidak ada hasil"); return found; }
+    for (let i = 0; i < urls.length && found.length < count; i++) {
       try {
+        const base = `${outBase}-${i}`;
         await ytdlpFetch(
           ["--no-cache-dir", "--no-warnings", "--newline",
             "-f", "best[protocol=m3u8]/best",
             "--download-sections", `*0-${SEG_SECONDS}`,
             "--force-keyframes-at-cuts", "--no-hls-use-mpegts", "--concurrent-fragments", "8",
-            "-o", outBase + ".%(ext)s"],
-          url, undefined, log
+            "-o", base + ".%(ext)s"],
+          urls[i], undefined, log
         );
-        const found = await findBrollFile(dir, path.basename(outBase));
-        if (found) return found;
+        const f = await findBrollFile(dir, path.basename(base));
+        if (f) found.push(f);
       } catch (e) {
         log(`[broll] YouTube: unduh gagal (${String((e as Error)?.message || e).slice(0, 100)})`);
       }
     }
-    return null;
+    return found;
   } catch (e) {
     log(`[broll] YouTube: ${String((e as Error)?.message || e).slice(0, 120)}`);
-    return null;
+    return found;
   }
 }
 
-/** Pexels: cari video stock portrait, unduh file-nya. Tanpa PEXELS_API_KEY → skip. */
-async function fetchBrollPexels(keyword: string, out: string, log: Log): Promise<string | null> {
+/** Pexels: cari video stock portrait, unduh semuanya — maks `count`. Tanpa PEXELS_API_KEY → skip. */
+async function fetchBrollPexels(keyword: string, outBase: string, log: Log, count = 1): Promise<string[]> {
+  const out: string[] = [];
   const key = process.env.PEXELS_API_KEY || "";
-  if (!key) { log("[broll] Pexels: tidak ada PEXELS_API_KEY, dilewati"); return null; }
+  if (!key) { log("[broll] Pexels: tidak ada PEXELS_API_KEY, dilewati"); return out; }
   try {
-    const u = `https://api.pexels.com/videos/search?query=${encodeURIComponent(keyword)}&orientation=portrait&size=medium&per_page=3`;
+    const u = `https://api.pexels.com/videos/search?query=${encodeURIComponent(keyword)}&orientation=portrait&size=medium&per_page=${Math.max(count, 3)}`;
     const r = await fetch(u, { headers: { Authorization: key }, signal: AbortSignal.timeout(30_000) });
-    if (!r.ok) { log(`[broll] Pexels: API HTTP ${r.status}`); return null; }
+    if (!r.ok) { log(`[broll] Pexels: API HTTP ${r.status}`); return out; }
     const j = await r.json() as { videos?: Array<{ video_files?: Array<{ link?: string; width?: number; height?: number }> }> };
-    const link = pickPexelsFile(j.videos?.[0]?.video_files || []);
-    if (!link) { log("[broll] Pexels: tidak ada video"); return null; }
-    await downloadTo(link, out);
-    const st = await fs.stat(out).catch(() => null);
-    if (!st || st.size < MIN_BYTES) return null;
+    for (const v of (j.videos || []).slice(0, count)) {
+      const link = pickPexelsFile(v?.video_files || []);
+      if (!link) continue;
+      const dest = `${outBase}-${out.length}.mp4`;
+      try {
+        await downloadTo(link, dest);
+        const st = await fs.stat(dest).catch(() => null);
+        if (st && st.size >= MIN_BYTES) out.push(dest);
+      } catch (e) {
+        log(`[broll] Pexels: unduh gagal (${String((e as Error)?.message || e).slice(0, 100)})`);
+      }
+    }
+    if (!out.length) log("[broll] Pexels: tidak ada video");
     return out;
   } catch (e) {
     log(`[broll] Pexels: ${String((e as Error)?.message || e).slice(0, 120)}`);
-    return null;
+    return out;
   }
 }
 
@@ -129,34 +141,63 @@ export async function extractBrollKeyword(naskah: string, topik: string, log: Lo
   return fb || "cinematic b-roll footage";
 }
 
-/** Titik masuk utama: coba sumber sesuai mode, pakai cache kalau masih segar. */
+/** Titik masuk utama: coba sumber sesuai mode, kembalikan semua klip yang berhasil (maks `count`). Cache hanya untuk 1 klip. */
 export async function fetchBroll(
-  keyword: string, dir: string, log: Log, source: BrollSource = "auto"
-): Promise<string | null> {
+  keyword: string, dir: string, log: Log, source: BrollSource = "auto", count = 1
+): Promise<string[]> {
   const kw = keyword.trim();
-  if (!kw) return null;
-  const cacheFile = brollCacheFile(kw, source);
-  try {
-    const st = await fs.stat(cacheFile);
-    if (st.size > MIN_BYTES && Date.now() - st.mtimeMs < TTL_MS) {
-      log("[broll] pakai cache");
-      return cacheFile;
-    }
-  } catch { /* miss → fetch */ }
+  if (!kw) return [];
+  const n = Math.max(1, Math.min(20, Math.round(count) || 1));
+  if (n === 1) {
+    const cacheFile = brollCacheFile(kw, source);
+    try {
+      const st = await fs.stat(cacheFile);
+      if (st.size > MIN_BYTES && Date.now() - st.mtimeMs < TTL_MS) {
+        log("[broll] pakai cache");
+        return [cacheFile];
+      }
+    } catch { /* miss → fetch */ }
+  }
   const outBase = path.join(dir, "broll");
-  let got: string | null = null;
+  let got: string[] = [];
   if (source === "yt" || source === "auto") {
-    got = await fetchBrollYouTube(kw, outBase, dir, log);
+    got = await fetchBrollYouTube(kw, outBase, dir, log, n);
   }
-  if (!got && (source === "pexels" || source === "auto")) {
-    got = await fetchBrollPexels(kw, outBase + ".mp4", log);
+  if (got.length < n && (source === "pexels" || source === "auto")) {
+    // basis nama beda (-px) supaya tidak menimpa file YouTube
+    const more = await fetchBrollPexels(kw, outBase + "-px", log, n - got.length);
+    got = got.concat(more);
   }
-  if (got) {
+  if (got.length === 1) {
     // simpan ke cache buat lain kali (best-effort, gagal diabaikan)
     try {
-      await fs.mkdir(path.dirname(cacheFile), { recursive: true });
-      await fs.copyFile(got, cacheFile);
+      await fs.mkdir(path.dirname(brollCacheFile(kw, source)), { recursive: true });
+      await fs.copyFile(got[0], brollCacheFile(kw, source));
     } catch { /* abaikan */ }
   }
   return got;
+}
+
+/** Jahit beberapa klip B-Roll jadi satu video latar (re-encode 720x1280, tanpa audio — audio B-Roll tidak dipakai). Gagal → klip pertama. */
+export async function concatBroll(files: string[], out: string, log: Log): Promise<string | null> {
+  if (files.length < 2) return files[0] || null;
+  const list = out + ".txt";
+  try {
+    await fs.writeFile(list, files.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join("\n"));
+    const r = await run(
+      ["ffmpeg", "-y", "-hide_banner", "-f", "concat", "-safe", "0", "-i", list,
+        "-vf", "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,fps=30",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-an", out],
+      { timeout: 300_000 }
+    );
+    if (r.code !== 0) { log("[broll] jahit klip gagal — pakai klip pertama"); return files[0]; }
+    const st = await fs.stat(out).catch(() => null);
+    if (!st || st.size < MIN_BYTES) return files[0];
+    return out;
+  } catch {
+    log("[broll] jahit klip gagal — pakai klip pertama");
+    return files[0];
+  } finally {
+    await fs.unlink(list).catch(() => {});
+  }
 }

@@ -3,11 +3,11 @@
 import { promises as fs } from "fs";
 import path from "path";
 import * as mk from "../mediakit";
-import { fetchBroll, extractBrollKeyword } from "../broll";
+import { fetchBroll, concatBroll, extractBrollKeyword } from "../broll";
 import { fetchOpenverseImage, fetchOpenverseAudio } from "../openverse";
 import { run as runCmd, tailErr } from "../exec";
 import { buildAss, type Word } from "../captions";
-import { thumb, type ToolCtx } from "./_shared";
+import { thumb, num, type ToolCtx } from "./_shared";
 
 export async function run(ctx: ToolCtx): Promise<void> {
   const { job, dir, inputs, log } = ctx;
@@ -53,9 +53,15 @@ export async function run(ctx: ToolCtx): Promise<void> {
     const keyword = await extractBrollKeyword(naskah, inputs.topik || "", log);
     log(`[broll] keyword: ${keyword}`);
     const source = bgMode === "broll-yt" ? "yt" : bgMode === "broll-pexels" ? "pexels" : "auto";
-    const broll = await fetchBroll(keyword, dir, log, source);
-    if (broll) {
-      bgFile = broll;
+    const count = Math.round(num(inputs.broll_count, 5, 1, 20));
+    const brolls = await fetchBroll(keyword, dir, log, source, count);
+    if (brolls.length > 1) {
+      log(`[broll] ${brolls.length} klip, dijahit jadi satu latar`);
+      const joined = await concatBroll(brolls, path.join(dir, "broll-bg.mp4"), log);
+      bgFile = joined || brolls[0];
+      bgIsVideo = true;
+    } else if (brolls.length === 1) {
+      bgFile = brolls[0];
       bgIsVideo = true;
     } else {
       // B-Roll gagal → jangan gagalkan job, fallback ke gambar AI

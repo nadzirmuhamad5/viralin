@@ -210,7 +210,7 @@ export function sanitizeMoments(
  *  Gaming: kata berat ×3 (×2 kalau <3), kata ringan ×1 (hanya kalau kata berat >=3),
  *  penalti ×0.6 kalau banyak kata non-gameplay. Tipe dipakai kalau skornya
  *  mencapai ambang (gaming >=5, lainnya >=3), kalau tidak → "general". */
-export type ContentType = "gaming" | "podcast" | "music" | "tutorial" | "general";
+export type ContentType = "gaming" | "podcast" | "music" | "tutorial" | "split" | "general";
 export function detectContentType(segs: Seg[]): { type: ContentType; scores: Record<string, number> } {
   const text = segs.map((s) => s.text).join(" ").toLowerCase();
   const has = (kws: string[]) => kws.filter((k) => text.includes(k)).length;
@@ -242,6 +242,7 @@ const TYPE_PROMPT: Record<ContentType, string> = {
   podcast: "Konten podcast/obrolan: cari opini tajam, cerita lucu, momen emosional, perdebatan, atau pengakuan mengejutkan — yang bisa berdiri sendiri sebagai klip.",
   music: "Konten musik: cari bagian chorus/hook yang paling catchy, drop, atau momen energi tinggi.",
   tutorial: "Konten tutorial: cari langkah penting, tips kunci, demo, dan hasil akhir (before/after).",
+  split: "Konten split-screen (facecam + gameplay): cari momen reaksi facecam yang sinkron dengan aksi gameplay — momen kocak, kaget, atau clutch.",
   general: "",
 };
 
@@ -581,12 +582,14 @@ export async function runJob(job: Job): Promise<void> {
     // Setting clipper (skor min, maks klip, durasi) dibaca dari form tool.
     const cs = clipSettings(job.inputs);
     pushLog(job, `[ai] setting: skor min ${cs.minScore} · maks ${cs.maxClips} klip · durasi ${cs.minDur}–${cs.maxDur} dtk`, true);
-    // deteksi tipe konten sekali dari seluruh transkrip → prompt LLM disesuaikan
-    const ctype = detectContentType(segs).type;
-    pushLog(job, `[ai] tipe konten: ${ctype}`, true);
-    // gaming saja: ambil sinyal motion (download video low-res + OpenCV);
+    // deteksi tipe konten sekali dari seluruh transkrip → prompt LLM disesuaikan;
+    // kalau user memilih manual di form, pakai itu (otomatis = deteksi).
+    const manual = (job.inputs?.content_type || "auto") as ContentType | "auto";
+    const ctype = manual !== "auto" && manual in TYPE_PROMPT ? manual : detectContentType(segs).type;
+    pushLog(job, `[ai] tipe konten: ${ctype}${manual !== "auto" && manual in TYPE_PROMPT ? " (manual)" : " (otomatis)"}`, true);
+    // gaming + split saja: ambil sinyal motion (download video low-res + OpenCV);
     // gagal / OpenCV tidak ada → lanjut tanpa sinyal motion
-    const motion = ctype === "gaming"
+    const motion = ctype === "gaming" || ctype === "split"
       ? await fetchMotion(job.url, dir, job.inputs?.cookies, (l) => pushLog(job, l))
       : null;
     const proposals = (await pickMomentsLLM(segs, dur, job, cs, ctype, motion)) ?? pickProposals(segs, cuts, dur, cs.maxClips);
