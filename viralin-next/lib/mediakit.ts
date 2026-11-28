@@ -174,6 +174,33 @@ export async function transcribe(
 
 /** Parse file subtitle VTT → Seg[] (start/end/teks, tanpa word timestamp).
  *  Cue: baris `HH:MM:SS.mmm --> HH:MM:SS.mmm` lalu 1+ baris teks; tag `<...>` dibuang. */
+/** Buang kalimat berulang ala subtitle auto YouTube (rolling caption): tiap cue
+ *  mengulang ekor cue sebelumnya, bahkan 2x dalam satu cue. Bandingkan prefix
+ *  tiap segmen dengan akhir riwayat kata (lintas segmen, maks 40 kata); buang
+ *  semua salinan awal yang sudah muncul. shortcut: overlap 1 kata tidak dibuang
+ *  (bisa kebetulan), dan pengulangan kata yang memang diucapkan 2x ikut terbuang. */
+function dedupeSegs(input: Seg[]): Seg[] {
+  const out: Seg[] = [];
+  let history: string[] = [];
+  for (const s of input) {
+    const curWords = s.text.split(/\s+/).filter(Boolean);
+    let rest = curWords;
+    for (;;) {
+      const max = Math.min(history.length, rest.length);
+      let overlap = 0;
+      for (let k = max; k >= 2; k--) {
+        if (history.slice(history.length - k).join(" ") === rest.slice(0, k).join(" ")) { overlap = k; break; }
+      }
+      if (overlap === 0) break;
+      rest = rest.slice(overlap);
+      if (rest.length === 0) break;
+    }
+    if (rest.length > 0) out.push({ start: s.start, end: s.end, text: rest.join(" ") });
+    history = [...history, ...curWords].slice(-40);
+  }
+  return out;
+}
+
 export function parseVtt(text: string): Seg[] {
   const toSec = (s: string): number => {
     const p = s.trim().split(":");
@@ -207,7 +234,7 @@ export function parseVtt(text: string): Seg[] {
     if (cur) cur.text.push(t); // baris id cue (sebelum timestamp) diabaikan — cur masih null
   }
   flush();
-  return segs;
+  return dedupeSegs(segs);
 }
 
 /** Ambil subtitle YouTube (VTT, id lalu en) via yt-dlp — fast-path sebelum Whisper.

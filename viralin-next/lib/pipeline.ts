@@ -6,7 +6,7 @@ import { buildAss, DEFAULT_PRESET, type Word } from "./captions";
 import { runTool } from "./toolrun";
 import { ytdlpFetch, transcribe, fetchVttSubs, zaiChat, extractJson, type Seg } from "./mediakit";
 import { run, tailErr } from "./exec";
-import { FONTS_DIR, PY } from "./config";
+import { FONTS_DIR, PY, ENV } from "./config";
 import { queueStats } from "./queue";
 
 const STAGES: Array<[string, string]> = [
@@ -459,6 +459,38 @@ function allWords(segs: Seg[]): Word[] {
   return out;
 }
 
+/** Sintesis word timestamp dari segmen (VTT tanpa word timestamp): bagi rata
+ *  tiap kata di dalam [start, end] segmen — timing perkiraan, tapi caption tetap ada. */
+function wordsFromSegs(segs: Seg[]): Word[] {
+  const out: Word[] = [];
+  for (const s of segs) {
+    const ws = s.text.split(/\s+/).filter(Boolean);
+    if (!ws.length || s.end <= s.start) continue;
+    const step = (s.end - s.start) / ws.length;
+    ws.forEach((w, i) => out.push({ word: w, start: s.start + i * step, end: s.start + (i + 1) * step }));
+  }
+  return out;
+}
+
+/** Face-track ala ClipFlow (worker YuNet -> file sendcmd): {cmdFile, x0} atau
+ *  null kalau gagal / tidak ada wajah (pemanggil pakai center crop). */
+async function faceTrackCmd(segSrc: string, dir: string, cid: string): Promise<{ cmdFile: string; x0: number } | null> {
+  try {
+    const worker = path.join(process.cwd(), "worker", "face_track.py");
+    const cmdFile = path.join(dir, `face-${cid}.cmd`);
+    const r = await run([PY, worker, segSrc, "--out", cmdFile], { env: ENV, timeout: 120_000 });
+    if (r.code !== 0) return null;
+    const last = r.stdout.trim().split("\n").pop() || "{}";
+    const info = JSON.parse(last) as { samples?: number; faces?: number; x0?: number };
+    if (!info.faces || info.x0 == null) return null;
+    const st = await fs.stat(cmdFile).catch(() => null);
+    if (!st || !st.size) return null;
+    return { cmdFile, x0: info.x0 };
+  } catch {
+    return null;
+  }
+}
+
 export async function runJob(job: Job): Promise<void> {
   job.status = "run";
   await persist(job);
@@ -565,9 +597,9 @@ export async function runJob(job: Job): Promise<void> {
       job.lang = info.language;
       const nWords = allWords(segs).length;
       if (!segs.length) pushLog(job, "⚠️ tidak ada ucapan terdeteksi — momen dipilih dari scene", true);
-      if (!nWords) pushLog(job, "⚠️ word timestamp kosong — klip dirender tanpa caption", true);
+      if (!nWords) pushLog(job, "[caption] tanpa word timestamp — nanti disintesis dari segmen", true);
     } else {
-      pushLog(job, "[whisper] dilewati — pakai subtitle VTT (tanpa word timestamp, caption kata tidak tersedia)", true);
+      pushLog(job, "[whisper] dilewati — pakai subtitle VTT (caption disintesis dari segmen)", true);
     }
     setStage(job, "transcribe", "done");
 
@@ -617,7 +649,12 @@ export async function runJob(job: Job): Promise<void> {
         pushLog(job, "[silence] potong senyap aktif (auto-editor)", true);
       }
     }
-    const words = allWords(segs);
+    let words = allWords(segs);
+    if (!words.length) {
+      // VTT tanpa word timestamp — sintesis dari segmen supaya caption tetap ada
+      words = wordsFromSegs(segs);
+      if (words.length) pushLog(job, "[caption] tanpa word timestamp — sintesis dari segmen (timing per kata perkiraan)", true);
+    }
     const clips: Clip[] = [];
     for (let i = 0; i < proposals.length; i++) {
       const p = proposals[i];
@@ -633,11 +670,6 @@ export async function runJob(job: Job): Promise<void> {
           buildAss(words, { presetId, clipStart: p.start, clipEnd: p.end })
         );
       }
-      const vf =
-        "crop=w='trunc(min(iw,ih*9/16)/2)*2':h=ih,scale=540:960" +
-        (capAss
-          ? `,subtitles=filename='${capAss}':fontsdir='${FONTS_DIR}'`
-          : "");
       const tClip = Date.now();
       // unduh segmen video saja (HLS, ala ClipFlow) — bukan full video
       const segBase = path.join(dir, `seg-${i}`);
@@ -660,6 +692,17 @@ export async function runJob(job: Job): Promise<void> {
         if (f.startsWith(`seg-${i}.`)) segSrc = path.join(dir, f);
       }
       if (!segSrc) throw new Error(`segmen ${i + 1} tidak terunduh`);
+      // face-track (YuNet + sendcmd): crop x mengikuti wajah; gagal/tanpa wajah -> center crop
+      const face = await faceTrackCmd(segSrc, dir, cid);
+      if (face) pushLog(job, `[facetrack] klip ${i + 1}: wajah terlacak (x awal ${face.x0})`, true);
+      const vf =
+        (face ? `sendcmd=f='${face.cmdFile}',` : "") +
+        (face
+          ? `crop=w='trunc(min(iw,ih*9/16)/2)*2':h=ih:x=${face.x0},scale=540:960`
+          : "crop=w='trunc(min(iw,ih*9/16)/2)*2':h=ih,scale=540:960") +
+        (capAss
+          ? `,subtitles=filename='${capAss}':fontsdir='${FONTS_DIR}'`
+          : "");
       // segmen sudah sepanjang klip — render langsung tanpa -ss/-t
       const rr = await run([
         "ffmpeg", "-y", "-i", segSrc,
@@ -669,6 +712,7 @@ export async function runJob(job: Job): Promise<void> {
         "-movflags", "+faststart", path.join(dir, file),
       ]);
       if (capAss && process.env.VL_KEEP_ASS !== "1") await fs.rm(capAss, { force: true });
+      if (face) await fs.rm(face.cmdFile, { force: true });
       if (rr.code !== 0) throw new Error("render klip gagal: " + tailErr(rr.stderr));
       // potong senyap (opsional) — sebelum thumbnail supaya thumb dari klip final
       if (silenceOn) {
