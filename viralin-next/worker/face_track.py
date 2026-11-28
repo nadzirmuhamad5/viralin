@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Worker face-track klip-ai: video -> file sendcmd ffmpeg (crop x mengikuti wajah).
-Port minimal dari ClipFlow effects/crop.py auto_track_face_crop (dead-zone + lerp,
-tanpa Kalman/speaker/pipe-frame — crop tetap dikerjakan ffmpeg via sendcmd).
-Detektor YuNet (cv2.FaceDetectorYN, bawaan OpenCV 5) + model ONNX di samping
-script ini. Kalau cv2 / model / video tidak ada -> exit non-zero (pemanggil
-fallback ke center crop, pipeline tetap jalan).
+Port dari ClipFlow effects/crop.py auto_track_face_crop: Kalman filter 1D +
+dead-zone + lerp (tanpa speaker/pipe-frame — crop tetap dikerjakan ffmpeg
+via sendcmd). Detektor YuNet (cv2.FaceDetectorYN, bawaan OpenCV 5) + model
+ONNX di samping script ini. Kalau cv2 / model / video tidak ada -> exit
+non-zero (pemanggil fallback ke center crop, pipeline tetap jalan).
 Output: file sendcmd ("<t> crop x <n>" per baris) + JSON ringkas ke stdout
 {"samples": N, "faces": M, "x0": int|None}; log ke stderr."""
 import argparse
@@ -24,13 +24,14 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("video")
     ap.add_argument("--out", required=True, help="file sendcmd ffmpeg")
-    ap.add_argument("--interval", type=float, default=0.5, help="detik antar sampel")
+    ap.add_argument("--interval", type=float, default=0.1, help="detik antar sampel")
     a = ap.parse_args()
 
     try:
         import cv2
+        import numpy as np
     except ImportError as e:
-        print(f"[facetrack] opencv tidak tersedia: {e}", file=sys.stderr)
+        print(f"[facetrack] opencv/numpy tidak tersedia: {e}", file=sys.stderr)
         raise SystemExit(2)
     if not os.path.exists(MODEL):
         print("[facetrack] model YuNet tidak ditemukan", file=sys.stderr)
@@ -55,7 +56,19 @@ def main() -> None:
     crop_w = int(min(w, h * 9 / 16) // 2 * 2)
     max_x = max(0, w - crop_w)
     center_x = even(max_x // 2)
-    dead = max(4, int(crop_w * 0.05))
+    # Tripod effect (ClipFlow): kamera diam sampai wajah bergeser >22% lebar
+    # crop — dead-zone kecil (5% dulu) bikin kamera kejar noise deteksi.
+    dead = max(4, int(crop_w * 0.22))
+    # Kalman 1D untuk x wajah (ClipFlow): state (x, dx), ukur x; R=1.0 =
+    # smoothing berat, Q=1e-4. Tanpa ini, lerp mengejar target yang berisik.
+    kalman = cv2.KalmanFilter(2, 1, 0)
+    kalman.transitionMatrix = np.array([[1., 1.], [0., 1.]], np.float32)
+    kalman.measurementMatrix = np.array([[1., 0.]], np.float32)
+    kalman.processNoiseCov = np.array([[1e-4, 0.], [0., 1e-4]], np.float32)
+    kalman.measurementNoiseCov = np.array([[1.0]], np.float32)
+    kalman.errorCovPost = np.array([[1., 0.], [0., 1.]], np.float32)
+    kalman.statePre = np.array([[float(center_x)], [0.]], np.float32)
+    kalman.statePost = np.array([[float(center_x)], [0.]], np.float32)
     cur = float(center_x)
     lines: list[str] = []
     faces = 0
@@ -72,14 +85,19 @@ def main() -> None:
         small = cv2.resize(frame, (int(w * scale), int(h * scale))) if scale < 1 else frame
         detector.setInputSize((small.shape[1], small.shape[0]))
         _, res = detector.detect(small)  # OpenCV 5: (retval, faces)
+        kalman.predict()
         if res is not None and len(res):
             # wajah terbesar = pembicara utama
             best = max(res, key=lambda r: r[2] * r[3])
             cx = (best[0] + best[2] / 2) / scale
-            target = even(int(min(max(cx - crop_w / 2, 0), max_x)))
+            kalman.correct(np.array([[np.float32(cx)]]))
             faces += 1
-            if abs(target - cur) > dead:
-                cur += (target - cur) * 0.3
+        # estimasi halus (bukan hasil deteksi mentah yang berisik)
+        predicted_x = float(kalman.predict()[0][0])
+        target = even(int(min(max(predicted_x - crop_w / 2, 0), max_x)))
+        if abs(target - cur) > dead:
+            # lerp 0.15 per sampel 0.1 dtk ≈ lerp 0.05/frame ClipFlow (30fps)
+            cur += (target - cur) * 0.15
         lines.append(f"{t:.2f} crop x {even(int(round(cur)))};")
         t += a.interval
     cap.release()
