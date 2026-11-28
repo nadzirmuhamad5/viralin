@@ -1,14 +1,15 @@
 /** B-Roll video untuk konten-tempel (faceless) — pola ClipFlow faceless_engine.py.
- *  Sumber: YouTube (yt-dlp search + download segmen HLS, tanpa cookies) dan
- *  Pexels API (butuh PEXELS_API_KEY). Cache file sederhana di data/broll/,
- *  TTL 7 hari, keyed by hash(keyword|sumber). Semua fungsi tahan gagal:
- *  gagal → null, pemanggil fallback ke gambar AI. */
+ *  Sumber: YouTube (yt-dlp search + download segmen HLS, pakai cookies user
+ *  supaya lolos bot-check) dan Pexels API (butuh PEXELS_API_KEY). Cache file
+ *  sederhana di data/broll/, TTL 7 hari, keyed by hash(keyword|sumber).
+ *  Semua fungsi tahan gagal: gagal → [] (pemanggil yang memutuskan — mode
+ *  B-Roll tidak fallback ke gambar AI). */
 import { promises as fs } from "fs";
 import path from "path";
 import { createHash } from "crypto";
 import { run } from "./exec";
 import { YTDLP, DEPS } from "./config";
-import { ytdlpFetch, zaiChat, downloadTo } from "./mediakit";
+import { ytdlpFetch, zaiChat, downloadTo, cookieArgs } from "./mediakit";
 
 export type BrollSource = "yt" | "pexels" | "auto";
 type Log = (l: string) => void;
@@ -57,14 +58,16 @@ async function findBrollFile(dir: string, base: string): Promise<string | null> 
   return null;
 }
 
-/** YouTube: cari video, unduh segmen awal (HLS, pola yang sama dengan pipeline.ts) dari tiap video — maks `count`. */
-async function fetchBrollYouTube(keyword: string, outBase: string, dir: string, log: Log, count = 1): Promise<string[]> {
+/** YouTube: cari video, unduh segmen awal (HLS, pola yang sama dengan pipeline.ts) dari tiap video — maks `count`.
+ *  Cookies user diteruskan supaya pencarian tidak kena bot-check (tanpa cookies, ytsearch gagal dari IP datacenter). */
+async function fetchBrollYouTube(keyword: string, outBase: string, dir: string, log: Log, count = 1, cookies?: string): Promise<string[]> {
   const found: string[] = [];
   try {
     const n = Math.max(count + 2, 3);
+    const ck = await cookieArgs(cookies, log);
     const s = await run(
       [YTDLP, "--no-playlist", "--dump-single-json", "--no-download", "--no-warnings",
-        "--playlist-end", String(n), `ytsearch${n}:${keyword}`],
+        "--playlist-end", String(n), ...ck, `ytsearch${n}:${keyword}`],
       { env: { ...process.env, PYTHONPATH: DEPS }, timeout: 60_000 }
     );
     if (s.code !== 0) { log("[broll] YouTube: pencarian gagal"); return found; }
@@ -79,7 +82,7 @@ async function fetchBrollYouTube(keyword: string, outBase: string, dir: string, 
             "--download-sections", `*0-${SEG_SECONDS}`,
             "--force-keyframes-at-cuts", "--no-hls-use-mpegts", "--concurrent-fragments", "8",
             "-o", base + ".%(ext)s"],
-          urls[i], undefined, log
+          urls[i], cookies, log
         );
         const f = await findBrollFile(dir, path.basename(base));
         if (f) found.push(f);
@@ -141,9 +144,10 @@ export async function extractBrollKeyword(naskah: string, topik: string, log: Lo
   return fb || "cinematic b-roll footage";
 }
 
-/** Titik masuk utama: coba sumber sesuai mode, kembalikan semua klip yang berhasil (maks `count`). Cache hanya untuk 1 klip. */
+/** Titik masuk utama: coba sumber sesuai mode, kembalikan semua klip yang berhasil (maks `count`). Cache hanya untuk 1 klip.
+ *  Cookies diteruskan ke YouTube (pencarian + unduhan) supaya tidak kena bot-check. */
 export async function fetchBroll(
-  keyword: string, dir: string, log: Log, source: BrollSource = "auto", count = 1
+  keyword: string, dir: string, log: Log, source: BrollSource = "auto", count = 1, cookies?: string
 ): Promise<string[]> {
   const kw = keyword.trim();
   if (!kw) return [];
@@ -161,7 +165,7 @@ export async function fetchBroll(
   const outBase = path.join(dir, "broll");
   let got: string[] = [];
   if (source === "yt" || source === "auto") {
-    got = await fetchBrollYouTube(kw, outBase, dir, log, n);
+    got = await fetchBrollYouTube(kw, outBase, dir, log, n, cookies);
   }
   if (got.length < n && (source === "pexels" || source === "auto")) {
     // basis nama beda (-px) supaya tidak menimpa file YouTube

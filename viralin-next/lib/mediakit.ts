@@ -18,7 +18,7 @@ export type Seg = { start: number; end: number; text: string; words?: Word[] };
 
 /** Resolve cookies user → argumen --cookies yt-dlp.
  *  Dua bentuk: upload id file, ATAU paste mentah isi cookies.txt (mengandung baris baru). */
-async function cookieArgs(
+export async function cookieArgs(
   cookies: string | undefined,
   log: (l: string) => void
 ): Promise<string[]> {

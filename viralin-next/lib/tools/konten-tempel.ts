@@ -54,7 +54,7 @@ export async function run(ctx: ToolCtx): Promise<void> {
     log(`[broll] keyword: ${keyword}`);
     const source = bgMode === "broll-yt" ? "yt" : bgMode === "broll-pexels" ? "pexels" : "auto";
     const count = Math.round(num(inputs.broll_count, 5, 1, 20));
-    const brolls = await fetchBroll(keyword, dir, log, source, count);
+    const brolls = await fetchBroll(keyword, dir, log, source, count, inputs.cookies);
     if (brolls.length > 1) {
       log(`[broll] ${brolls.length} klip, dijahit jadi satu latar`);
       const joined = await concatBroll(brolls, path.join(dir, "broll-bg.mp4"), log);
@@ -64,10 +64,9 @@ export async function run(ctx: ToolCtx): Promise<void> {
       bgFile = brolls[0];
       bgIsVideo = true;
     } else {
-      // B-Roll gagal → jangan gagalkan job, fallback ke gambar AI
-      log("[broll] gagal, fallback ke gambar AI");
-      bgFile = path.join(dir, "bg.png");
-      await mk.zaiImage(bgPrompt, bgFile, log);
+      // B-Roll saja — tidak ada fallback gambar AI (perintah user).
+      // Penyebab umum: YouTube bot-check (paste cookies di form) atau Pexels tanpa API key.
+      throw new Error("B-Roll tidak ketemu (YouTube + Pexels gagal) — paste cookies YouTube di form, atau isi PEXELS_API_KEY");
     }
   } else {
     bgFile = path.join(dir, "bg.png");
