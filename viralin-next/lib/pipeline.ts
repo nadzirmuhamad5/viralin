@@ -239,6 +239,12 @@ function hookForClip(segs: Seg[], start: number, end: number): { lines: [string,
   if (!text) return null;
   const m = text.match(/^[^.!?]+[.!?]?/);
   let sent = (m ? m[0] : text).trim();
+  // kalimat pertama terlalu pendek (mis. "Iya.") -> ambil kalimat berikutnya
+  if (sent.length < 15) {
+    const rest = text.slice(sent.length).trim();
+    const m2 = rest.match(/^[^.!?]+[.!?]?/);
+    if (m2 && m2[0].trim().length > sent.length) sent = m2[0].trim();
+  }
   if (sent.length > 70) sent = sent.slice(0, 70).replace(/\s+\S*$/, "").trim();
   if (!sent) return null;
   const words = sent.replace(/[.!?,]+$/g, "").split(/\s+/).filter(Boolean).slice(0, 12);
@@ -936,7 +942,7 @@ export async function runJob(job: Job): Promise<void> {
       });
       if (intro) {
         const clipPath = path.join(dir, file);
-        const tmpIntro = path.join(dir, `intro-${cid}.mp4`);
+        const tmpIntro = path.join(dir, `concat-${cid}.mp4`);
         if (await prependIntro(clipPath, intro.path, tmpIntro, (l) => pushLog(job, l))) {
           introDur = intro.dur;
           pushLog(job, `[intro] klip ${i + 1}: intro ditempel`, true);
