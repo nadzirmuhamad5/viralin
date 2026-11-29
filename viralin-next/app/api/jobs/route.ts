@@ -48,6 +48,9 @@ export async function POST(req: Request) {
   // (b) paste mentah langsung (kompatibel API lama): upload id ATAU isi cookies.txt
   const ckRaw = rawInputs.cookies;
   if (typeof ckRaw === "string" && ckRaw.trim()) inputs.cookies = ckRaw.trim().slice(0, 20000);
+  // intro ala Issei (flag internal dari runner, bukan field form) — teruskan apa adanya
+  if (typeof rawInputs.intro === "string" && rawInputs.intro.trim())
+    inputs.intro = rawInputs.intro.trim().slice(0, 50);
   // mode legacy {url} → samakan ke inputs.source SEBELUM validasi wajib,
   // kalau tidak form hero landing page selalu kena "Field Video sumber wajib diisi"
   if (!inputs.source && typeof body?.url === "string" && body.url.trim()) {
