@@ -9,6 +9,21 @@ import { run as runCmd, tailErr } from "../exec";
 import { buildAss, type Word } from "../captions";
 import { thumb, num, type ToolCtx } from "./_shared";
 
+// kalimat pertama naskah (hook) → 1-3 baris pendek buat judul besar intro; baris terakhir dikuningin
+function hookLines(naskah: string): string[] {
+  const first = (naskah.split(/[.!?]+/)[0] || "").trim().replace(/\s+/g, " ").toUpperCase();
+  if (first.length < 8) return [];
+  const lines: string[] = [];
+  let cur = "";
+  for (const w of first.split(" ")) {
+    if (lines.length >= 3) break;
+    if (cur && (cur + " " + w).length > 16) { lines.push(cur); cur = w; }
+    else cur = cur ? `${cur} ${w}` : w;
+  }
+  if (cur && lines.length < 3) lines.push(cur);
+  return lines;
+}
+
 export async function run(ctx: ToolCtx): Promise<void> {
   const { job, dir, inputs, log } = ctx;
   const presetId = inputs.preset || job.captionPreset || "bold-impact";
@@ -87,7 +102,16 @@ export async function run(ctx: ToolCtx): Promise<void> {
     }
   }
   // ass pakai whisper word times relatif audio → langsung
-  const ass = buildAss(words, { presetId, clipStart: 0, clipEnd: dur });
+  let ass = buildAss(words, { presetId, clipStart: 0, clipEnd: dur });
+  // intro ala Issei (inputs.intro === "catatan-remy"): hook BESAR 3 detik pertama di tengah, baris terakhir kuning
+  const introOn = inputs.intro === "catatan-remy";
+  if (introOn) {
+    const hook = hookLines(naskah);
+    if (hook.length) {
+      const body = hook.map((l, i) => (i === hook.length - 1 && hook.length > 1 ? `{\\c&H00D4FF&}${l}` : l)).join("\\N");
+      ass += `Dialogue: 0,0:00:00.00,0:00:03.00,Cap,,0,0,0,,{\\an5\\fs64\\fad(150,200)}${body}\n`;
+    }
+  }
   const assPath = path.join(dir, "content.ass");
   await fs.writeFile(assPath, ass);
   const out = path.join(dir, "konten-viral.mp4");
@@ -112,6 +136,19 @@ export async function run(ctx: ToolCtx): Promise<void> {
     "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-c:a", "aac", "-b:a", "160k",
     "-pix_fmt", "yuv420p", "-shortest", "-movflags", "+faststart", out]);
   if (r.code !== 0) throw new Error("render konten gagal: " + tailErr(r.stderr));
+  // logo Catatan Remy pojok kiri atas selama 3 detik pertama (intro Issei)
+  if (introOn) {
+    const logo = path.join(process.cwd(), "assets", "catatan-remy-logo.png");
+    if (await fs.stat(logo).catch(() => null)) {
+      const tmp = path.join(dir, "konten-intro.mp4");
+      const lr = await runCmd(["ffmpeg", "-y", "-hide_banner", "-i", out, "-i", logo,
+        "-filter_complex", "[1:v]scale=96:-1[logo];[0:v][logo]overlay=18:18:enable='between(t,0,3)'[v]",
+        "-map", "[v]", "-map", "0:a", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+        "-c:a", "copy", "-pix_fmt", "yuv420p", "-movflags", "+faststart", tmp]);
+      if (lr.code === 0) await fs.rename(tmp, out);
+      else log("[intro] logo gagal ditempel — lanjut tanpa logo");
+    } else log("[intro] logo tidak ketemu — lanjut tanpa logo");
+  }
   const st = await fs.stat(out);
   await thumb(dir, out, "th-konten.jpg");
   job.clips.push({ file: "konten-viral.mp4", thumb: "th-konten.jpg", start: 0,
