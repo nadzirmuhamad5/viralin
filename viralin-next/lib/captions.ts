@@ -175,11 +175,15 @@ export function buildAss(
   ];
 
   const events: string[] = [];
-  for (const line of groupLines(inWindow, maxWords)) {
+  const lines = groupLines(inWindow, maxWords);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     const first = line.words[0];
     const last = line.words[line.words.length - 1];
     const start = Math.max(0, first.start - 0.03);
-    const end = last.end + 0.15;
+    // ekor +0.15s bikin baris berikut ketumpuk kalau jeda antar-kata rapat — akhiri sebelum baris berikut mulai
+    const nextStart = i + 1 < lines.length ? lines[i + 1].words[0].start - 0.03 : Infinity;
+    const end = Math.max(last.end, Math.min(last.end + 0.15, nextStart));
     // animasi baris
     const pre =
       preset.anim === "pop"
