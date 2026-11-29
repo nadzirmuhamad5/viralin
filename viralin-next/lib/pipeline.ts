@@ -101,7 +101,39 @@ function stageSummary(job: Job): string {
 
 type Proposal = { start: number; end: number; score: number };
 
-function pickProposals(segs: Seg[], cuts: number[], dur: number, maxClips = 6): Proposal[] {
+/** Anti-cluster/spread (ala ClipFlow _spread_clustered_timestamps):
+ *  kalau momen terpilih numpuk di <30% durasi video, pilih ulang dari pool
+ *  (urut skor desc) dengan jarak antar-start minimal dur/maxClips, lalu isi
+ *  sisa slot dengan skor tertinggi yang tidak tumpang tindih. Variasi
+ *  didahulukan atas skor tertinggi yang numpuk — momen skor tinggi bisa
+ *  kegeser momen skor lebih rendah yang jauh. Kalau tidak ada kandidat yang
+ *  nyebar, hasil lama dipakai. */
+export function spreadMoments(pool: Proposal[], picked: Proposal[], dur: number, maxClips: number): Proposal[] {
+  if (picked.length < 2 || dur <= 0 || !pool.length) return picked;
+  const spanOf = (ps: Proposal[]) => Math.max(...ps.map((p) => p.start)) - Math.min(...ps.map((p) => p.start));
+  if (spanOf(picked) >= dur * 0.3) return picked; // sudah nyebar
+  const minGap = dur / Math.max(1, maxClips);
+  const byScore = [...pool].sort((a, b) => b.score - a.score);
+  const repicked: Proposal[] = [];
+  for (const c of byScore) {
+    if (repicked.length >= picked.length) break;
+    if (repicked.every((p) => c.end <= p.start || c.start >= p.end)
+      && repicked.every((p) => Math.abs(c.start - p.start) >= minGap)) {
+      repicked.push(c);
+    }
+  }
+  if (repicked.length < 2 || spanOf(repicked) <= spanOf(picked)) return picked;
+  // isi sisa slot dengan skor tertinggi yang tidak tumpang tindih (jumlah klip tetap)
+  for (const c of byScore) {
+    if (repicked.length >= picked.length) break;
+    if (!repicked.includes(c) && repicked.every((p) => c.end <= p.start || c.start >= p.end)) {
+      repicked.push(c);
+    }
+  }
+  return repicked.sort((a, b) => a.start - b.start);
+}
+
+export function pickProposals(segs: Seg[], cuts: number[], dur: number, maxClips = 6): Proposal[] {
   const words = (t: string) => t.split(/\s+/).filter(Boolean).length;
   const cands: Array<Proposal & { words: number }> = [];
   for (let i = 0; i < segs.length; i++) {
@@ -144,7 +176,7 @@ function pickProposals(segs: Seg[], cuts: number[], dur: number, maxClips = 6): 
       picked.push({ start: 0, end: r2(Math.min(30, dur)), score: 0 });
     }
   }
-  return picked;
+  return spreadMoments(cands, picked, dur, maxClips);
 }
 
 /** Setting AI clipper (ala ClipFlow: min score, maks klip, durasi min/maks).
@@ -446,8 +478,12 @@ async function pickMomentsLLM(segs: Seg[], dur: number, job: Job, cs: ClipSettin
   const picked = viral.length ? viral.slice(0, cs.maxClips) : ranked.slice(0, 3);
   const out = sanitizeMoments(picked, dur, cs.maxClips, cs.minDur, cs.maxDur);
   if (!out.length) return null;
-  pushLog(job, `[ai] momen dipilih LLM: ${out.map((p) => `${p.start}–${p.end}s`).join(" · ")}`, true);
-  return out;
+  // spread: kalau momen LLM numpuk, pilih ulang dari semua kandidat valid
+  const pool = sanitizeMoments(viral.length ? viral : ranked, dur, 100, cs.minDur, cs.maxDur);
+  const spread = spreadMoments(pool, out, dur, cs.maxClips);
+  if (spread !== out) pushLog(job, `[ai] spread: momen numpuk, disebar ulang`, true);
+  pushLog(job, `[ai] momen dipilih LLM: ${spread.map((p) => `${p.start}–${p.end}s`).join(" · ")}`, true);
+  return spread;
 }
 
 /** Kumpulkan semua kata ber-timestamp dari segmen whisper (untuk caption karaoke). */
