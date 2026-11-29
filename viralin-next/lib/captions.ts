@@ -183,7 +183,7 @@ export function buildAss(
     const start = Math.max(0, first.start - 0.03);
     // ekor +0.15s bikin baris berikut ketumpuk kalau jeda antar-kata rapat — akhiri sebelum baris berikut mulai
     const nextStart = i + 1 < lines.length ? lines[i + 1].words[0].start - 0.03 : Infinity;
-    const end = Math.max(last.end, Math.min(last.end + 0.15, nextStart));
+    const end = Math.max(start + 0.08, Math.min(last.end + 0.15, nextStart));
     // animasi baris
     const pre =
       preset.anim === "pop"

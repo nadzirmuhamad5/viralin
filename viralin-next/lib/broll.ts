@@ -185,12 +185,19 @@ export async function fetchBroll(
 /** Jahit beberapa klip B-Roll jadi satu video latar (re-encode 720x1280, tanpa audio — audio B-Roll tidak dipakai). Gagal → klip pertama. */
 export async function concatBroll(files: string[], out: string, log: Log): Promise<string | null> {
   if (files.length < 2) return files[0] || null;
-  const list = out + ".txt";
   try {
-    await fs.writeFile(list, files.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join("\n"));
+    // tiap klip dinormalisasi dulu (fps 30 + timestamp dari 0) baru dijahit —
+    // concat demuxer bikin lobang kalau timebase/start antar-klip beda
+    const n = files.length;
+    const inputs: string[] = [];
+    for (const f of files) inputs.push("-i", f);
+    const chains = files.map((_, i) =>
+      `[${i}:v]fps=30,scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1,setpts=PTS-STARTPTS[v${i}]`).join(";");
+    const labels = files.map((_, i) => `[v${i}]`).join("");
+    const fc = `${chains};${labels}concat=n=${n}:v=1:a=0[v]`;
     const r = await run(
-      ["ffmpeg", "-y", "-hide_banner", "-f", "concat", "-safe", "0", "-i", list,
-        "-vf", "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,fps=30",
+      ["ffmpeg", "-y", "-hide_banner", ...inputs,
+        "-filter_complex", fc, "-map", "[v]",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-an", out],
       { timeout: 300_000 }
     );
@@ -201,7 +208,5 @@ export async function concatBroll(files: string[], out: string, log: Log): Promi
   } catch {
     log("[broll] jahit klip gagal — pakai klip pertama");
     return files[0];
-  } finally {
-    await fs.unlink(list).catch(() => {});
   }
 }
