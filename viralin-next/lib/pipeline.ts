@@ -4,7 +4,7 @@ import { randomUUID } from "crypto";
 import { DATA, jobs, persist, type Clip, type Job, type Stage } from "./store";
 import { buildAss, DEFAULT_PRESET, type Word } from "./captions";
 import { runTool } from "./toolrun";
-import { ytdlpFetch, transcribe, fetchVttSubs, zaiChat, extractJson, type Seg } from "./mediakit";
+import { ytdlpFetch, transcribe, fetchVttSubs, zaiChat, extractJson, ttsSynth, type Seg } from "./mediakit";
 import { run, tailErr } from "./exec";
 import { FONTS_DIR, PY, ENV } from "./config";
 import { queueStats } from "./queue";
@@ -203,6 +203,136 @@ export async function trimSilence(src: string, out: string, log: (l: string) => 
   if (!st || st.size < 10_000) return false;
   return true;
 }
+/** Tempel intro di depan klip (Issei-style, 5 dtk). Intro 720x1280 30fps —
+ *  diskalakan ke 540x960 + fps disamakan 30, lalu concat + re-encode.
+ *  Gagal → false, klip asli tetap dipakai (job tidak gagal). */
+async function prependIntro(clipPath: string, introPath: string, tmpPath: string, log: (l: string) => void): Promise<boolean> {
+  const r = await run([
+    "ffmpeg", "-y",
+    "-i", introPath, "-i", clipPath,
+    "-filter_complex",
+    "[0:v]scale=540:960,setsar=1,fps=30[introv];[0:a]anull[introa];[1:v]fps=30[clipv];[introv][introa][clipv][1:a]concat=n=2:v=1:a=1[v][a]",
+    "-map", "[v]", "-map", "[a]",
+    "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+    "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+    "-movflags", "+faststart", tmpPath,
+  ], { timeout: 300_000 });
+  if (r.code !== 0) {
+    log(`[intro] gagal ditempel — pakai klip asli (${tailErr(r.stderr).slice(0, 100)})`);
+    await fs.rm(tmpPath, { force: true });
+    return false;
+  }
+  const st = await fs.stat(tmpPath).catch(() => null);
+  if (!st || st.size < 10_000) {
+    await fs.rm(tmpPath, { force: true });
+    return false;
+  }
+  await fs.rename(tmpPath, clipPath);
+  return true;
+}
+
+/** Ambil hook dari transkrip klip: kalimat pertama dalam [start, end],
+ *  dipotong ~12 kata, dibelah 2 baris (huruf besar) + kalimat asli buat TTS.
+ *  Tidak ada teks → null. */
+function hookForClip(segs: Seg[], start: number, end: number): { lines: [string, string]; sentence: string } | null {
+  const text = segs.filter((s) => s.end > start && s.start < end).map((s) => s.text).join(" ").replace(/\s+/g, " ").trim();
+  if (!text) return null;
+  const m = text.match(/^[^.!?]+[.!?]?/);
+  let sent = (m ? m[0] : text).trim();
+  if (sent.length > 70) sent = sent.slice(0, 70).replace(/\s+\S*$/, "").trim();
+  if (!sent) return null;
+  const words = sent.replace(/[.!?,]+$/g, "").split(/\s+/).filter(Boolean).slice(0, 12);
+  if (!words.length) return null;
+  const half = Math.ceil(words.length / 2);
+  const line1 = words.slice(0, half).join(" ").toUpperCase();
+  const line2 = words.slice(half).join(" ").toUpperCase();
+  if (!/[.!?]$/.test(sent)) sent += ".";
+  return { lines: [line1, line2], sentence: sent };
+}
+
+/** ASS 2 baris hook buat intro (Archivo Black, putih + outline hitam, atas). */
+function introAss(lines: [string, string]): string {
+  const esc = (s: string) => s.replace(/[{}\\]/g, "");
+  const ev = [
+    `Dialogue: 0,0:00:00.30,0:00:05.00,Hook,,0,0,0,,${esc(lines[0])}`,
+    lines[1] ? `Dialogue: 0,0:00:01.00,0:00:05.00,Hook,,0,0,0,,${esc(lines[1])}` : "",
+  ].filter(Boolean).join("\n");
+  return `[Script Info]
+ScriptType: v4.00+
+PlayResX: 540
+PlayResY: 960
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Hook,Archivo Black,44,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,4,0,8,20,20,60,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+${ev}
+`;
+}
+
+/** Generate intro Issei per-klip: frame tengah segmen → cutout orang (rembg)
+ *  + hook dari transkrip klip itu + TTS → video 5s 540x960.
+ *  Gagal di langkah mana pun → null (klip tanpa intro, job tetap jalan).
+ *  Tanpa orang → intro teks saja; TTS gagal → intro tanpa suara. */
+async function makeClipIntro(opts: {
+  segSrc: string; segDur: number; segs: Seg[]; start: number; end: number;
+  dir: string; cid: string; log: (l: string) => void;
+}): Promise<{ path: string; dur: number } | null> {
+  const { segSrc, segDur, segs, start, end, dir, cid, log } = opts;
+  const hook = hookForClip(segs, start, end);
+  if (!hook) { log("[intro] tidak ada teks hook — lewati intro"); return null; }
+  const frame = path.join(dir, `intro-frame-${cid}.jpg`);
+  const cutout = path.join(dir, `intro-cutout-${cid}.png`);
+  const ttsMp3 = path.join(dir, `intro-tts-${cid}.mp3`);
+  const assPath = path.join(dir, `intro-${cid}.ass`);
+  const outPath = path.join(dir, `intro-${cid}.mp4`);
+  try {
+    const mid = Math.max(0.5, segDur / 2);
+    const fr = await run(["ffmpeg", "-y", "-v", "error", "-ss", String(mid), "-i", segSrc, "-frames:v", "1", "-vf", "scale=720:-1", frame], { timeout: 60_000 });
+    if (fr.code !== 0) return null;
+    const worker = path.join(process.cwd(), "worker", "intro_cutout.py");
+    const cr = await run([PY, worker, "--in", frame, "--out", cutout], { env: ENV, timeout: 180_000 });
+    const hasPerson = cr.code === 0;
+    if (!hasPerson) log("[intro] tidak ada orang di frame — intro teks saja");
+    let hasAudio = false;
+    try {
+      await ttsSynth(hook.sentence, "id-ID-ArdiNeural", ttsMp3, "+0%", log);
+      hasAudio = true;
+    } catch {
+      log("[intro] TTS gagal — intro tanpa suara");
+    }
+    await fs.writeFile(assPath, introAss(hook.lines));
+    const filt = hasPerson
+      ? `[0:v]scale=540:960:force_original_aspect_ratio=increase,crop=540:960,gblur=sigma=40,eq=brightness=-0.2:saturation=1.15[bg];[1:v]scale=540:-1[person];[bg][person]overlay=0:H-h[bg2];[bg2]subtitles=filename='${assPath}':fontsdir='${FONTS_DIR}'[v]`
+      : `[0:v]scale=540:960:force_original_aspect_ratio=increase,crop=540:960,gblur=sigma=40,eq=brightness=-0.2:saturation=1.15,subtitles=filename='${assPath}':fontsdir='${FONTS_DIR}'[v]`;
+    const args: string[] = ["ffmpeg", "-y", "-v", "error", "-framerate", "30", "-loop", "1", "-i", frame];
+    if (hasPerson) args.push("-i", cutout);
+    if (hasAudio) args.push("-i", ttsMp3);
+    args.push("-filter_complex", filt, "-map", "[v]");
+    if (hasAudio) args.push("-map", `${hasPerson ? 2 : 1}:a`);
+    else args.push("-an");
+    args.push("-t", "5", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p");
+    if (hasAudio) args.push("-c:a", "aac", "-b:a", "128k");
+    args.push("-movflags", "+faststart", outPath);
+    const rr = await run(args, { timeout: 120_000 });
+    await fs.rm(frame, { force: true });
+    await fs.rm(cutout, { force: true });
+    await fs.rm(ttsMp3, { force: true });
+    await fs.rm(assPath, { force: true });
+    if (rr.code !== 0) { log(`[intro] render gagal (${tailErr(rr.stderr).slice(0, 80)})`); return null; }
+    const st = await fs.stat(outPath).catch(() => null);
+    if (!st || st.size < 10_000) return null;
+    return { path: outPath, dur: 5 };
+  } catch (e) {
+    log(`[intro] gagal: ${String((e as Error)?.message || e).slice(0, 80)}`);
+    await fs.rm(outPath, { force: true }).catch(() => {});
+    return null;
+  }
+}
+
 export function clipSettings(inputs?: Record<string, string>): ClipSettings {
   const num = (v: string | undefined, def: number, lo: number, hi: number) => {
     const n = Number(v);
@@ -797,11 +927,27 @@ export async function runJob(job: Job): Promise<void> {
         "ffmpeg", "-y", "-ss", "1", "-i", path.join(dir, file),
         "-frames:v", "1", "-vf", "scale=180:320", path.join(dir, thumb),
       ]);
+      // intro Issei per-klip (dari frame + hook klip ini) — setelah thumbnail
+      // supaya thumb tetap dari konten; gagal → klip tanpa intro
+      let introDur = 0;
+      const intro = await makeClipIntro({
+        segSrc, segDur: p.end - p.start, segs, start: p.start, end: p.end,
+        dir, cid, log: (l) => pushLog(job, l),
+      });
+      if (intro) {
+        const clipPath = path.join(dir, file);
+        const tmpIntro = path.join(dir, `intro-${cid}.mp4`);
+        if (await prependIntro(clipPath, intro.path, tmpIntro, (l) => pushLog(job, l))) {
+          introDur = intro.dur;
+          pushLog(job, `[intro] klip ${i + 1}: intro ditempel`, true);
+        }
+        await fs.rm(intro.path, { force: true });
+      }
       const st = await fs.stat(path.join(dir, file));
       clips.push({
         file, thumb,
         start: p.start, end: p.end,
-        seconds: r1(p.end - p.start),
+        seconds: r1(p.end - p.start) + r1(introDur),
         bytes: st.size,
         title: job.title.slice(0, 60) || `Klip ${i + 1}`,
         lines: words.length,
