@@ -157,9 +157,6 @@ export default function Home() {
             </Link>
           ))}
         </div>
-        <p className="linkmore">
-          → <Link href="/fitur">Lihat semua fitur</Link>
-        </p>
       </section>
 
       {/* ── riwayat job ── */}

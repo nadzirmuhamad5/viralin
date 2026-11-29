@@ -1,4 +1,4 @@
-# Viralin — Klip Viral Otomatis (demo edukasi)
+# Clip Flow — Klip Viral Otomatis (demo edukasi)
 
 Demo alur **klipers.pro** dengan stack 100% gratis dan **benar-benar dieksekusi** di server:
 `yt-dlp` · `faster-whisper` · `ffmpeg` · `edge-tts` · GLM via `z-ai` CLI.

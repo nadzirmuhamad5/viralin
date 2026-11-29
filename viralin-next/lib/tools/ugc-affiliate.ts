@@ -201,7 +201,7 @@ function buildStoryboardHtml(opts: {
       <h1>Storyboard UGC — ${esc(produk)}</h1>
       <p>${frames.length} frame · total ±${durasiTotal}s · gaya: ${esc(gayaVisual)} · avatar: ${esc(avatarSumber)}</p>
       <span class="chip">Tiru struktur: ${esc(refUrl.slice(0, 60) || "referensi")}</span>
-      <span class="chip">Dibuat otomatis Viralin</span>
+      <span class="chip">Dibuat otomatis Clip Flow</span>
     </div>
   </header>
   <div class="board">

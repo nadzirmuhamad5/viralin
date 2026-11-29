@@ -1,14 +1,15 @@
-/* Viralin — dark theme ala klipers.pro; responsif (mobile-first ok). */
+/* Clip Flow — dark theme ala clip-flow-web (gradien pink → ungu); responsif (mobile-first ok). */
 
 :root {
-  --bg: #0b0f0e;
-  --bg2: #111816;
-  --panel: #141d1a;
-  --line: #223029;
-  --tx: #e7f0ea;
-  --dim: #9db3a8;
-  --acc: #22c55e;
-  --acc2: #ffd400;
+  --bg: #000;
+  --bg2: #0a0a0a;
+  --panel: #111;
+  --line: #262626;
+  --tx: #fff;
+  --dim: #a1a1aa;
+  --acc: #ec4899;
+  --acc2: #8b5cf6;
+  --grad: linear-gradient(135deg, #ec4899, #a855f7);
   --err: #ef4444;
 }
 
@@ -27,10 +28,11 @@ code { background: var(--bg2); padding: 1px 6px; border-radius: 6px; font-size: 
 .sitehead {
   display: flex; align-items: center; gap: 18px;
   padding: 14px clamp(16px, 4vw, 40px); border-bottom: 1px solid var(--line);
-  position: sticky; top: 0; background: rgba(11, 15, 14, 0.92); backdrop-filter: blur(8px); z-index: 20;
+  position: sticky; top: 0; background: rgba(0, 0, 0, 0.92); backdrop-filter: blur(8px); z-index: 20;
 }
 .logo { font-weight: 800; font-size: 1.15rem; color: var(--tx); letter-spacing: 0.3px; }
 .logo-ico { color: var(--acc); }
+.brand-grad { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .nav { display: flex; gap: clamp(10px, 2vw, 22px); margin-left: auto; }
 .nav a { color: var(--dim); font-weight: 600; }
 .nav a:hover { color: var(--tx); }
@@ -53,7 +55,7 @@ code { background: var(--bg2); padding: 1px 6px; border-radius: 6px; font-size: 
   border: 1px solid var(--line); background: var(--bg2); color: var(--tx); font-weight: 700;
 }
 .btn:hover { border-color: var(--acc); }
-.btn-white { background: var(--acc); color: #06240f; border-color: var(--acc); }
+.btn-white { background: var(--grad); color: #fff; border-color: transparent; box-shadow: 0 0 24px rgba(236, 72, 153, 0.35); }
 .btn-white:hover { filter: brightness(1.08); }
 .btn.run { width: 100%; font-size: 1.05rem; padding: 14px; margin-top: 14px; }
 
@@ -87,13 +89,13 @@ code { background: var(--bg2); padding: 1px 6px; border-radius: 6px; font-size: 
 .techpill { background: var(--bg2); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; color: var(--dim); font-size: 0.88rem; }
 .askrow .send {
   margin-left: auto; width: 52px; height: 44px; border-radius: 12px; border: none; cursor: pointer;
-  background: var(--acc); color: #06240f; font-size: 1.3rem;
+  background: var(--grad); color: #fff; font-size: 1.3rem;
 }
 .hintrow { color: var(--dim); font-size: 0.88rem; margin-top: 12px; }
 
 /* ── panel job / form ── */
 .panel {
-  background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 18px;
   padding: clamp(14px, 3vw, 22px); margin: 18px 0;
 }
 .fields { display: grid; gap: 14px; }
@@ -159,15 +161,15 @@ code { background: var(--bg2); padding: 1px 6px; border-radius: 6px; font-size: 
 /* ── grid tool ── */
 .toolgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
 .tcard {
-  display: grid; gap: 8px; padding: 16px; border-radius: 14px; border: 1px solid var(--line);
+  display: grid; gap: 8px; padding: 16px; border-radius: 18px; border: 1px solid var(--line);
   background: var(--panel); color: var(--tx); transition: border-color 0.15s;
 }
 .tcard:hover { border-color: var(--acc); }
 .tline { display: flex; align-items: center; gap: 8px; }
 .tic { font-size: 1.3rem; }
 .badge { font-size: 0.7rem; font-weight: 800; padding: 3px 8px; border-radius: 999px; margin-left: auto; }
-.badge.new { background: #052e16; color: var(--acc); }
-.badge.pro { background: #3b2a05; color: var(--acc2); }
+.badge.new { background: #2a0a1e; color: var(--acc); }
+.badge.pro { background: #1e1033; color: #c4b5fd; }
 .tdesc { color: var(--dim); font-size: 0.9rem; }
 .linkmore { margin-top: 16px; color: var(--dim); }
 .grouph { margin: 26px 0 10px; font-size: 1.05rem; color: var(--acc); }
@@ -177,12 +179,12 @@ code { background: var(--bg2); padding: 1px 6px; border-radius: 6px; font-size: 
 .step { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
 .stepn {
   display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 50%;
-  background: var(--acc); color: #06240f; font-weight: 800; margin-bottom: 10px;
+  background: var(--grad); color: #fff; font-weight: 800; margin-bottom: 10px;
 }
 .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
 .plan { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 20px; display: grid; gap: 6px; align-content: start; }
 .plan.hot { border-color: var(--acc); }
-.hot-tag { position: absolute; top: -10px; left: 16px; background: var(--acc); color: #06240f; font-size: 0.72rem; font-weight: 800; padding: 3px 10px; border-radius: 999px; }
+.hot-tag { position: absolute; top: -10px; left: 16px; background: var(--grad); color: #fff; font-size: 0.72rem; font-weight: 800; padding: 3px 10px; border-radius: 999px; }
 .plan h3 { margin: 4px 0 0; }
 .plan .tag { color: var(--dim); font-size: 0.88rem; }
 .price-old { color: var(--dim); text-decoration: line-through; font-size: 0.9rem; }
@@ -242,7 +244,7 @@ code { background: var(--bg2); padding: 1px 6px; border-radius: 6px; font-size: 
 @media (max-width: 900px) {
   .side { position: fixed; left: 0; top: 0; z-index: 60; transform: translateX(-105%); transition: transform .22s ease; box-shadow: 0 0 40px rgba(0,0,0,.55); }
   .side.open { transform: none; }
-  .topbar { display: flex; position: sticky; top: 0; z-index: 50; align-items: center; gap: 12px; padding: 10px 14px; background: rgba(11,15,14,.85); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  .topbar { display: flex; position: sticky; top: 0; z-index: 50; align-items: center; gap: 12px; padding: 10px 14px; background: rgba(0, 0, 0, 0.85); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
   .burger { background: none; border: 1px solid var(--line); color: var(--tx); border-radius: 10px; padding: 5px 11px; font-size: 1.05rem; cursor: pointer; }
   .tb-brand { font-weight: 800; }
   .scrim.open { display: block; position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 55; }

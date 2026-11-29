@@ -11,7 +11,7 @@ export default async function ToolPage({ params }: { params: Promise<{ slug: str
   return (
     <section className="wrap sec">
       <p className="linkmore" style={{ marginTop: 0 }}>
-        <Link href="/fitur">← Semua fitur</Link>
+        <Link href="/">← Beranda</Link>
       </p>
       <h1 className="sec-h">
         <span className="tic" style={{ fontSize: "1.6em", marginRight: 8 }}>

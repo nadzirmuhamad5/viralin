@@ -1,5 +1,5 @@
 {
-  "name": "viralin",
+  "name": "clip-flow",
   "version": "1.0.0",
   "private": true,
   "description": "Demo klipers.pro-style: yt-dlp + faster-whisper + ffmpeg + edge-tts + GLM (z-ai)",
