@@ -10,10 +10,12 @@ import { buildAss, type Word } from "../captions";
 import { thumb, num, type ToolCtx } from "./_shared";
 import { renderRemotion } from "../remotion-render";
 
-// potong teks segmen jadi judul pendek buat Remotion (kalimat pertama, maks 8 kata)
+// potong teks segmen jadi judul pendek buat Remotion (klausa pertama, maks 8 kata)
 function shortTitle(text: string): string {
-  const first = (text.split(/[.!?]+/)[0] || text).trim();
-  return first.split(/\s+/).slice(0, 8).join(" ").slice(0, 60) || "FAKTA";
+  const clauses = text.split(/[.!?,;]+/).map((s) => s.trim()).filter(Boolean);
+  let out = clauses[0] || text.trim();
+  if (out.split(/\s+/).length < 3 && clauses[1]) out = `${out} ${clauses[1]}`;
+  return out.split(/\s+/).slice(0, 8).join(" ").slice(0, 60) || "FAKTA";
 }
 
 /** Mode "campur": narasi dibagi 3 segmen (batas kata) — segmen 1 B-Roll video,
@@ -36,7 +38,6 @@ async function buildCampurBg(
   const d1 = t1, d2 = t2 - t1, d3 = dur - t2;
   const textOf = (from: number, to: number) =>
     words.filter((w) => w.start >= from && w.start < to).map((w) => w.word).join(" ").trim();
-  const seg2Text = textOf(t1, t2) || naskah.slice(0, 80);
   const seg3Text = textOf(t2, dur) || naskah.slice(-80);
   log(`[campur] segmen ${d1.toFixed(1)}s broll + ${d2.toFixed(1)}s gambar + ${d3.toFixed(1)}s remotion`);
 
@@ -51,10 +52,12 @@ async function buildCampurBg(
     "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", seg0]);
   if (r0.code !== 0) throw new Error("segmen B-Roll gagal: " + tailErr(r0.stderr));
 
-  // segmen 2 — gambar AI + Ken Burns (zoom pelan)
+  // segmen 2 — gambar AI + Ken Burns (zoom pelan).
+  // Prompt pakai keyword visual (bukan teks segmen mentah — kata seperti
+  // "bus" bisa dibaca harfiah dan menghasilkan gambar salah topik).
   const img = path.join(dir, "mix-1.png");
   await mk.zaiImage(
-    `Background sinematik vertikal 9:16 untuk video narasi ber-captions besar di tengah-bawah: ${seg2Text}. Tanpa teks, tanpa wajah closeup, gelap di area bawah tengah agar caption terbaca.`,
+    `Background sinematik vertikal 9:16 untuk video narasi ber-captions besar di tengah-bawah: ${keyword}. Tanpa teks, tanpa wajah closeup, gelap di area bawah tengah agar caption terbaca.`,
     img, log);
   const seg1 = path.join(dir, "mix-1.mp4");
   const r1 = await runCmd(["ffmpeg", "-y", "-hide_banner", "-loop", "1", "-i", img,
