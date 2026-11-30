@@ -91,16 +91,29 @@ async function buildCampurBg(
     "-t", String(d2), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", seg1]);
   if (r1.code !== 0) throw new Error("segmen gambar gagal: " + tailErr(r1.stderr));
 
-  // overlay Remotion di atas tiap segmen (footage jadi latar, animasi di atasnya)
-  const seg0r = path.join(dir, "mix-0r.mp4");
-  await renderRemotion("KontenMix", { text: shortTitle(seg1Text), frames: Math.max(Math.round(d1 * 30), 30), bg: seg0 }, seg0r, log);
-  const seg1r = path.join(dir, "mix-1r.mp4");
-  await renderRemotion("KontenMix", { text: shortTitle(seg2Text), frames: Math.max(Math.round(d2 * 30), 30), bg: seg1 }, seg1r, log);
+  // overlay Remotion di atas tiap segmen (footage jadi latar, animasi di atasnya).
+  // Remotion hanya bisa membaca file lokal via public/ (staticFile) — salin
+  // dulu dengan nama unik per job, hapus lagi setelah dijahit.
+  const jobId = path.basename(dir);
+  const pub = path.join(process.cwd(), "public");
+  const pub0 = path.join(pub, `campur-${jobId}-0.mp4`);
+  const pub1 = path.join(pub, `campur-${jobId}-1.mp4`);
+  await fs.copyFile(seg0, pub0);
+  await fs.copyFile(seg1, pub1);
+  try {
+    const seg0r = path.join(dir, "mix-0r.mp4");
+    await renderRemotion("KontenMix", { text: shortTitle(seg1Text), frames: Math.max(Math.round(d1 * 30), 30), bg: `campur-${jobId}-0.mp4` }, seg0r, log);
+    const seg1r = path.join(dir, "mix-1r.mp4");
+    await renderRemotion("KontenMix", { text: shortTitle(seg2Text), frames: Math.max(Math.round(d2 * 30), 30), bg: `campur-${jobId}-1.mp4` }, seg1r, log);
 
-  // jahit kedua segmen (normalisasi + concat filter, pola concatBroll)
-  const joined = await concatBroll([seg0r, seg1r], path.join(dir, "mix-bg.mp4"), log);
-  if (!joined || joined === seg0r) throw new Error("jahit segmen campur gagal");
-  return joined;
+    // jahit kedua segmen (normalisasi + concat filter, pola concatBroll)
+    const joined = await concatBroll([seg0r, seg1r], path.join(dir, "mix-bg.mp4"), log);
+    if (!joined || joined === seg0r) throw new Error("jahit segmen campur gagal");
+    return joined;
+  } finally {
+    await fs.rm(pub0, { force: true }).catch(() => undefined);
+    await fs.rm(pub1, { force: true }).catch(() => undefined);
+  }
 }
 
 // kalimat pertama naskah (hook) → 1-3 baris pendek buat judul besar intro; baris terakhir dikuningin

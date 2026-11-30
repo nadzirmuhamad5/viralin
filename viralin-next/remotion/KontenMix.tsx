@@ -6,7 +6,7 @@
  *  props.frames. Narasi + caption karaoke tetap dari ffmpeg, jadi komposisi
  *  ini murni visual. */
 import React from "react";
-import { AbsoluteFill, OffthreadVideo, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
+import { AbsoluteFill, OffthreadVideo, interpolate, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { BackgroundMeshGradient } from "./scenes/BackgroundMeshGradient";
 import { ParticleBubbles } from "./scenes/ParticleBubbles";
 import { TextKinetic } from "./scenes/TextKinetic";
@@ -17,7 +17,9 @@ export type KontenMixProps = {
   text: string;
   /** Durasi segmen dalam frame (30fps). */
   frames: number;
-  /** Path absolut video latar segmen — kalau ada, footage jadi latar. */
+  /** Nama file video latar segmen di public/ (dipakai via staticFile —
+   *  OffthreadVideo tidak bisa membaca path absolut langsung: Remotion
+   *  mencarinya relatif ke bundle dan 404). */
   bg?: string;
 };
 
@@ -38,7 +40,7 @@ export const KontenMix: React.FC<KontenMixProps> = ({ text, bg }) => {
     <AbsoluteFill style={{ backgroundColor: "#0a0a0a" }}>
       {bg ? (
         <AbsoluteFill style={{ transform: `scale(${zoom})` }}>
-          <OffthreadVideo src={bg} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          <OffthreadVideo src={staticFile(bg)} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />
         </AbsoluteFill>
       ) : (
         <BackgroundMeshGradient accent="#ec4899" bg="#0a0a0a" bg2="#1a0a12" />
