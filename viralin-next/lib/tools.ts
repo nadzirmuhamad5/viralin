@@ -103,7 +103,7 @@ export const TOOLS: ToolDef[] = [
         hint: "Piper jalan lokal tanpa internet; kalau tidak ada voice di server, otomatis fallback ke Edge TTS." },
       { key: "bg", label: "Background", type: "select", default: "ai",
         options: [
-          { value: "ai", label: "Gambar AI (z-ai)" }, { value: "gradient", label: "Gradient polos" },
+          { value: "ai", label: "Gambar AI (ikut provider aktif)" }, { value: "gradient", label: "Gradient polos" },
           { value: "openverse", label: "Stok Openverse (foto gratis, CC)" },
           { value: "broll-auto", label: "B-Roll video (otomatis: YouTube → Pexels)" },
           { value: "broll-yt", label: "B-Roll YouTube" },

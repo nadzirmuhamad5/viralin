@@ -425,6 +425,42 @@ export async function zaiImage(
   log?: (l: string) => void,
   size?: string
 ): Promise<void> {
+  // Provider aktif musang → gambar via MusangAPI (gratis, kuota akun Muse).
+  // 502 transient di-retry 1x; kalau tetap gagal → jatuh ke 1min.ai di bawah.
+  const llm = await resolveLLM().catch(() => null);
+  if (llm?.provider === "musang" && llm.apiKeys.length) {
+    const ratios: Array<[number, string]> = [[1, "1:1"], [16 / 9, "16:9"], [9 / 16, "9:16"], [3 / 2, "3:2"], [2 / 3, "2:3"], [4 / 5, "4:5"], [5 / 4, "5:4"]];
+    const sm = size?.match(/^(\d+)x(\d+)$/);
+    const sr = sm ? +sm[1] / +sm[2] : 9 / 16;
+    const ratio = ratios.reduce((a, b) => (Math.abs(b[0] - sr) < Math.abs(a[0] - sr) ? b : a))[1];
+    let lastErr = "";
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch(`${llm.baseUrl}/images/generations`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${llm.apiKeys[0]}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt, aspect_ratio: ratio, response_format: "url" }),
+          signal: AbortSignal.timeout(300_000),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+        const j = (await res.json()) as { data?: Array<{ url?: string }> };
+        const rel = j.data?.[0]?.url;
+        if (!rel) throw new Error("musang tidak mengembalikan URL gambar");
+        const url = rel.startsWith("http") ? rel : new URL(rel, llm.baseUrl).toString();
+        const img = await fetch(url, { signal: AbortSignal.timeout(120_000) });
+        if (!img.ok) throw new Error(`unduh gambar musang gagal: HTTP ${img.status}`);
+        await fs.mkdir(path.dirname(out), { recursive: true });
+        await fs.writeFile(out, Buffer.from(await img.arrayBuffer()));
+        log?.("[ai] gambar dibuat via musang");
+        return;
+      } catch (e) {
+        lastErr = (e as Error).message;
+        log?.(`[ai] gambar musang gagal (percobaan ${attempt + 1}): ${lastErr}`);
+        await new Promise((r) => setTimeout(r, 3000));
+      }
+    }
+    log?.(`[ai] musang gagal 2x (${lastErr}) — fallback ke 1min.ai`);
+  }
   log?.("[ai] membuat gambar (1min.ai image)…");
   const apiKeys = await getProviderKeys("onemin");
   if (!apiKeys.length) throw new Error("key 1min.ai belum dipasang — isi di Pengaturan → Provider LLM → onemin");
