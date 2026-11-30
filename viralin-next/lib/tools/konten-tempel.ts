@@ -16,7 +16,11 @@ function shortTitle(text: string): string {
   const clauses = text.split(/[.!?,;]+/).map((s) => s.trim()).filter(Boolean);
   let out = clauses[0] || text.trim();
   if (out.split(/\s+/).length < 3 && clauses[1]) out = `${out} ${clauses[1]}`;
-  return out.split(/\s+/).slice(0, 8).join(" ").slice(0, 60) || "FAKTA";
+  const t = out.split(/\s+/).slice(0, 8).join(" ");
+  if (t.length <= 60) return t || "FAKTA";
+  const cut = t.slice(0, 60);
+  const i = cut.lastIndexOf(" ");
+  return (i > 0 ? cut.slice(0, i) : cut) || "FAKTA"; // potong di batas kata, bukan tengah kata
 }
 
 /** Sumber gambar buat cutout intro Issei: gambar AI / Openverse langsung, B-Roll
@@ -51,7 +55,7 @@ async function makeIntroCutout(src: string, dir: string, log: (l: string) => voi
  *  Gagal di satu segmen → job gagal (tanpa fallback diam-diam). */
 async function buildCampurBg(
   dir: string, naskah: string, topik: string, words: Word[], dur: number,
-  cookies: string | undefined, log: (l: string) => void
+  cookies: string | undefined, log: (l: string) => void, hasIntro = false
 ): Promise<string> {
   // batas segmen di kata terdekat dur/2, min 1 detik
   const idxAt = (t: number) => {
@@ -102,7 +106,7 @@ async function buildCampurBg(
   await fs.copyFile(seg1, pub1);
   try {
     const seg0r = path.join(dir, "mix-0r.mp4");
-    await renderRemotion("KontenMix", { text: shortTitle(seg1Text), frames: Math.max(Math.round(d1 * 30), 30), bg: `campur-${jobId}-0.mp4` }, seg0r, log);
+    await renderRemotion("KontenMix", { text: shortTitle(seg1Text), frames: Math.max(Math.round(d1 * 30), 30), bg: `campur-${jobId}-0.mp4`, titleFrom: hasIntro ? 90 : undefined }, seg0r, log);
     const seg1r = path.join(dir, "mix-1r.mp4");
     await renderRemotion("KontenMix", { text: shortTitle(seg2Text), frames: Math.max(Math.round(d2 * 30), 30), bg: `campur-${jobId}-1.mp4` }, seg1r, log);
 
@@ -161,7 +165,7 @@ export async function run(ctx: ToolCtx): Promise<void> {
   let bgIsVideo = false;
   const bgMode = inputs.bg || "ai";
   if (bgMode === "campur") {
-    bgFile = await buildCampurBg(dir, naskah, inputs.topik || "", words, dur, inputs.cookies, log);
+    bgFile = await buildCampurBg(dir, naskah, inputs.topik || "", words, dur, inputs.cookies, log, introMode !== "tidak");
     bgIsVideo = true;
   } else if (bgMode === "ai") {
     bgFile = path.join(dir, "bg.png");

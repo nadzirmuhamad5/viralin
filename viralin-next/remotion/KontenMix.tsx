@@ -21,18 +21,22 @@ export type KontenMixProps = {
    *  OffthreadVideo tidak bisa membaca path absolut langsung: Remotion
    *  mencarinya relatif ke bundle dan 404). */
   bg?: string;
+  /** Frame mulai judul tampil — intro Issei/kata 0–3 dtk punya hook
+   *  sendiri, judul segmen 1 ditunda sampai frame 90 biar tidak tabrakan. */
+  titleFrom?: number;
 };
 
-export const KontenMix: React.FC<KontenMixProps> = ({ text, bg }) => {
+export const KontenMix: React.FC<KontenMixProps> = ({ text, bg, titleFrom }) => {
   const frame = useCurrentFrame();
   const { durationInFrames } = useVideoConfig();
   const clean = (text || "").replace(/\s+/g, " ").trim().toUpperCase();
+  const tf = titleFrom ?? 0;
   // zoom pelan di footage selama segmen (gerak di foto/video, bukan cuma teks)
   const zoom = interpolate(frame, [0, Math.max(durationInFrames - 1, 1)], [1, 1.08], {
     extrapolateRight: "clamp",
   });
-  // bar aksen atas: geser masuk di awal segmen
-  const barW = interpolate(frame, [0, 30], [0, 540], {
+  // bar aksen atas: geser masuk di awal judul tampil
+  const barW = interpolate(frame, [tf, tf + 30], [0, 540], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
@@ -50,6 +54,7 @@ export const KontenMix: React.FC<KontenMixProps> = ({ text, bg }) => {
         position: "absolute", top: 0, left: 0, height: 6, width: barW,
         background: "linear-gradient(90deg,#ec4899,#a855f7)",
       }} />
+      {frame >= tf && (
       <AbsoluteFill
         style={{
           display: "flex", alignItems: "center", justifyContent: "center",
@@ -60,6 +65,7 @@ export const KontenMix: React.FC<KontenMixProps> = ({ text, bg }) => {
           <TextKinetic text={clean} accent="#ec4899" size={52} underlineWidth={200} />
         </div>
       </AbsoluteFill>
+      )}
       <Grade accent="#ec4899" />
       <Grain />
       <Vignette />
