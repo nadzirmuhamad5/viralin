@@ -234,7 +234,14 @@ export async function run(ctx: ToolCtx): Promise<void> {
   }
   // BGM Openverse (opsional): musik bebas lisensi di bawah narasi, volume pelan.
   // Tidak ketemu / gagal → lanjut tanpa musik (job tidak gagal).
+  // BGM "sinematik": track CC0 bundel di repo (Openverse 403 terus di VPS).
+  // 2 track, gantian tiap job; piano jauh lebih pelan jadi gain-nya lebih besar.
+  const BGM_TRACKS = [
+    { file: "bgm-cinematic-hurricane.mp3", vol: 0.15 },
+    { file: "bgm-piano-melancholic.mp3", vol: 0.9 },
+  ];
   let bgmFile = "";
+  let bgmVol = 0.15;
   if ((inputs.bgm || "tidak") === "openverse") {
     const ovBgm = await fetchOpenverseAudio(inputs.topik || naskah.slice(0, 60), dir, log);
     if (ovBgm) {
@@ -243,6 +250,24 @@ export async function run(ctx: ToolCtx): Promise<void> {
     } else {
       log("[openverse] BGM tidak ketemu — lanjut tanpa musik");
     }
+  } else if ((inputs.bgm || "tidak") === "sinematik") {
+    const pick = BGM_TRACKS[[...path.basename(dir)].reduce((a, c) => a + c.charCodeAt(0), 0) % BGM_TRACKS.length];
+    const f = path.join(process.cwd(), "assets", "bgm", pick.file);
+    if (await fs.stat(f).catch(() => null)) { bgmFile = f; bgmVol = pick.vol; log(`[bgm] bundel: ${pick.file}`); }
+    else log("[bgm] file bundel tidak ketemu — lanjut tanpa musik");
+  }
+  // SFX bundel (CC0, aset repo): whoosh di hook awal, pop di pindah segmen
+  // (campur saja), chime di CTA akhir. File hilang → SFX itu dilewati.
+  const sfxDefs: { file: string; at: number; vol: number }[] = [
+    { file: "sfx-whoosh.mp3", at: 0.1, vol: 0.5 },
+    ...(bgMode === "campur" ? [{ file: "sfx-pop.mp3", at: dur / 2, vol: 0.5 }] : []),
+    { file: "sfx-chime.mp3", at: Math.max(dur - 4, 0.5), vol: 0.5 },
+  ];
+  const sfxFiles: { file: string; at: number; vol: number }[] = [];
+  for (const s of sfxDefs) {
+    const f = path.join(process.cwd(), "assets", "sfx", s.file);
+    if (await fs.stat(f).catch(() => null)) sfxFiles.push({ ...s, file: f });
+    else log(`[sfx] ${s.file} tidak ketemu — dilewati`);
   }
   // ass pakai whisper word times relatif audio → langsung
   let ass = buildAss(words, { presetId, clipStart: 0, clipEnd: dur });
@@ -279,15 +304,21 @@ export async function run(ctx: ToolCtx): Promise<void> {
   const vf = bgIsVideo
     ? `crop=w='trunc(min(iw,ih*9/16)/2)*2':h=ih,scale=540:960,subtitles=filename='${assPath}':fontsdir='${mk.FONTS_DIR}'`
     : `scale=540:960,subtitles=filename='${assPath}':fontsdir='${mk.FONTS_DIR}'`;
-  // dengan BGM: musik di-loop, volume 0.15, di-mix dengan narasi lalu fade-out bareng.
-  // (input BGM ditambahkan di command di bawah sebagai input ke-2; filter memakai [2:a])
-  const audioArgs = bgmFile
+  // dengan BGM: musik di-loop, volume per track, di-mix dengan narasi + SFX
+  // lalu fade-out bareng. Input: 0=bg, 1=narasi, 2=BGM (kalau ada), lalu SFX.
+  const sfxBase = bgmFile ? 3 : 2;
+  const sfxChain = sfxFiles.map((s, i) =>
+    `[${sfxBase + i}:a]adelay=${Math.round(s.at * 1000)},volume=${s.vol}[s${i}]`).join(";");
+  const mixInputs = ["[1:a]", ...(bgmFile ? ["[bgm]"] : []), ...sfxFiles.map((_, i) => `[s${i}]`)].join("");
+  const mixCount = 1 + (bgmFile ? 1 : 0) + sfxFiles.length;
+  const audioArgs = (bgmFile || sfxFiles.length)
     ? ["-filter_complex",
-       `[2:a]volume=0.15[bgm];[1:a][bgm]amix=inputs=2:duration=first:dropout_transition=0,afade=t=out:st=${Math.max(dur - 0.8, 0)}:d=0.8[aout]`,
+       `${bgmFile ? `[2:a]volume=${bgmVol}[bgm];` : ""}${sfxChain ? sfxChain + ";" : ""}${mixInputs}amix=inputs=${mixCount}:duration=first:dropout_transition=0,afade=t=out:st=${Math.max(dur - 0.8, 0)}:d=0.8[aout]`,
        "-map", "0:v", "-map", "[aout]"]
     : ["-map", "0:v", "-map", "1:a", "-af", "afade=t=out:st=" + Math.max(dur - 0.8, 0) + ":d=0.8"];
   const r = await runCmd(["ffmpeg", "-y", "-hide_banner", ...bgArgs, "-i", speech,
     ...(bgmFile ? ["-stream_loop", "-1", "-i", bgmFile] : []),
+    ...sfxFiles.flatMap((s) => ["-i", s.file]),
     "-t", String(dur),
     "-vf", vf, ...audioArgs,
     "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-c:a", "aac", "-b:a", "160k",

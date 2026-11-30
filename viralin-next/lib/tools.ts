@@ -121,9 +121,10 @@ export const TOOLS: ToolDef[] = [
       { key: "bgm", label: "Musik latar (BGM)", type: "select", default: "tidak",
         options: [
           { value: "tidak", label: "Tidak ada musik" },
+          { value: "sinematik", label: "Sinematik (bundel, CC0)" },
           { value: "openverse", label: "Musik Openverse (gratis, CC)" },
         ],
-        hint: "Musik bebas lisensi dicari dari topik, diputar pelan di bawah narasi. Atribusi dicatat di hasil job." },
+        hint: "Sinematik: track bundel CC0, gantian tiap job. Openverse: dicari dari topik, diputar pelan di bawah narasi. Atribusi dicatat di hasil job." },
       { key: "intro", label: "Intro", type: "select", default: "tidak",
         options: [
           { value: "tidak", label: "Tanpa intro" },
