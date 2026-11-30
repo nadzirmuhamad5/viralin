@@ -80,13 +80,29 @@ async function fetchBrollYouTube(keyword: string, outBase: string, dir: string, 
         await ytdlpFetch(
           ["--no-cache-dir", "--no-warnings", "--newline",
             "-f", "best[protocol=m3u8]/best",
-            "--download-sections", `*${SEG_SKIP}-${SEG_SKIP + SEG_SECONDS}`,
+            // unduh dari detik 0 — potongan section yt-dlp nempel ke keyframe
+            // (job 0158eab7: minta *5-15 tetap dapat 0-10 + title card), jadi
+            // 5 detik awal dipotong akurat di bawah pakai ffmpeg (re-encode)
+            "--download-sections", `*0-${SEG_SKIP + SEG_SECONDS}`,
             "--force-keyframes-at-cuts", "--no-hls-use-mpegts", "--concurrent-fragments", "8",
             "-o", base + ".%(ext)s"],
           urls[i], cookies, log
         );
         const f = await findBrollFile(dir, path.basename(base));
-        if (f) found.push(f);
+        if (f) {
+          const tmp = `${f}.trim.mp4`;
+          const tr = await run(["ffmpeg", "-y", "-v", "error", "-ss", String(SEG_SKIP), "-i", f,
+            "-t", String(SEG_SECONDS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+            "-c:a", "copy", tmp], { timeout: 120_000 });
+          const tst = await fs.stat(tmp).catch(() => null);
+          if (tr.code === 0 && tst && tst.size > MIN_BYTES) {
+            await fs.rename(tmp, f);
+            found.push(f);
+          } else {
+            await fs.rm(tmp, { force: true });
+            log("[broll] YouTube: trim awal gagal, lewati klip");
+          }
+        }
       } catch (e) {
         log(`[broll] YouTube: unduh gagal (${String((e as Error)?.message || e).slice(0, 100)})`);
       }
