@@ -127,21 +127,24 @@ async function fetchBrollPexels(keyword: string, outBase: string, log: Log, coun
   }
 }
 
-/** Ekstrak 1 keyword visual (Inggris) dari naskah via LLM; gagal → pakai topik/naskah langsung. */
+/** Ekstrak 1 keyword visual (Inggris) dari naskah via LLM; gagal → topik, lalu keyword laut generik.
+ *  Fallback JANGAN pakai potongan naskah: kalimat Indonesia bikin YouTube mengembalikan video
+ *  talking-head/infografik (ada teks bakar + latar gelap), bukan footage. Musang kadang 502/hang,
+ *  jadi LLM dicoba 2x sebelum menyerah. */
 export async function extractBrollKeyword(naskah: string, topik: string, log: Log): Promise<string> {
-  try {
-    const raw = await zaiChat(
-      "Kamu spesialis keyword B-Roll untuk video faceless. Balas HANYA 1 keyword pencarian YouTube (bahasa Inggris, 3-8 kata, maks 60 karakter) yang paling cocok sebagai footage latar untuk naskah ini. Fokus ke objek/tempat/fenomena visual yang konkret, bukan orang/wajah. Tanpa penjelasan, tanpa tanda kutip.",
-      `Naskah: ${naskah.slice(0, 600)}`,
-      log
-    );
-    const kw = raw.replace(/["'`\n\r]/g, " ").trim().replace(/\s+/g, " ").slice(0, 60);
-    if (kw.split(" ").length >= 2) return kw;
-  } catch {
-    // jatuh ke fallback di bawah
+  const prompt = "Kamu spesialis keyword B-Roll untuk video faceless. Balas HANYA 1 keyword pencarian YouTube (bahasa Inggris, 3-8 kata, maks 60 karakter) yang paling cocok sebagai footage latar untuk naskah ini. Fokus ke objek/tempat/fenomena visual yang konkret, bukan orang/wajah. Tanpa penjelasan, tanpa tanda kutip.";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const raw = await zaiChat(prompt, `Naskah: ${naskah.slice(0, 600)}`, log);
+      const kw = raw.replace(/["'`\n\r]/g, " ").trim().replace(/\s+/g, " ").slice(0, 60);
+      if (kw.split(" ").length >= 2) return kw;
+    } catch {
+      if (attempt === 0) { log("[broll] keyword LLM gagal — coba sekali lagi…"); continue; }
+    }
+    break;
   }
-  const fb = (topik || naskah).replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/).slice(0, 6).join(" ");
-  return fb || "cinematic b-roll footage";
+  const fb = (topik || "").replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/).slice(0, 6).join(" ");
+  return fb || "underwater ocean wildlife footage";
 }
 
 /** Titik masuk utama: coba sumber sesuai mode, kembalikan semua klip yang berhasil (maks `count`). Cache hanya untuk 1 klip.

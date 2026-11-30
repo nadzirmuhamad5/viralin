@@ -380,11 +380,20 @@ export async function zaiChat(system: string, prompt: string, log?: (l: string) 
   });
   let lastErr = "";
   for (let i = 0; i < apiKeys.length; i++) {
-    const res = await fetch(`${baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKeys[i]}` },
-      body,
-    });
+    let res: Response | null = null;
+    try {
+      res = await fetch(`${baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKeys[i]}` },
+        body,
+        // tanpa timeout, request ke musang yang hang bisa menggantung ber menit-menit
+        signal: AbortSignal.timeout(60_000),
+      });
+    } catch (e) {
+      lastErr = `fetch gagal: ${String(e).slice(0, 200)}`;
+      if (i < apiKeys.length - 1) { log?.(`[ai] key ${i + 1}/${apiKeys.length} gagal, coba key berikutnya…`); continue; }
+      break;
+    }
     if (res.ok) {
       const j = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
       return (j.choices?.[0]?.message?.content || "").trim();
