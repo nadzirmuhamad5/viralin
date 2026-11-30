@@ -428,6 +428,28 @@ export function extractJson<T>(s: string): T {
  *  yang dipakai sebelum Flux dan format promptObject-nya sudah didukung.
  *  Biaya ideogram-3 ~90.000 kredit/gambar (Flux dulu 9.000).
  *  `size` "WxH" dipetakan ke aspect ratio Flux terdekat; tanpa size → 9:16. */
+
+/** Minta LLM (provider aktif) menulis ulang prompt gambar jadi detail
+ *  berbahasa Inggris (subjek, setting, cahaya, gaya, komposisi) — model
+ *  gambar hasilnya jauh lebih bagus daripada prompt pendek Indonesia.
+ *  Best-effort: gagal/lambat → pakai prompt asli, job tidak boleh gagal
+ *  gara-gara ini. */
+async function enhanceImagePrompt(prompt: string, log?: (l: string) => void): Promise<string> {
+  try {
+    const rich = await zaiChat(
+      "You write image prompts for a text-to-image model. Reply with ONLY the rewritten prompt, one paragraph, in English, no quotes, no explanation.",
+      `Rewrite this image prompt into a rich, detailed English prompt for a vertical 9:16 cinematic background photo for a narration video. Describe the subject, environment, lighting, mood, and composition in detail. Keep the lower-center area dark and empty so big captions stay readable. Absolutely no text, no words, no letters, no watermark in the image.\n\nPrompt: ${prompt}`,
+      log
+    );
+    const clean = rich.replace(/^["']|["']$/g, "").trim();
+    if (clean.length < 40) return prompt;
+    log?.("[ai] prompt gambar diperkaya via LLM");
+    return clean;
+  } catch {
+    return prompt;
+  }
+}
+
 export async function zaiImage(
   prompt: string,
   out: string,
@@ -442,13 +464,14 @@ export async function zaiImage(
     const sm = size?.match(/^(\d+)x(\d+)$/);
     const sr = sm ? +sm[1] / +sm[2] : 9 / 16;
     const ratio = ratios.reduce((a, b) => (Math.abs(b[0] - sr) < Math.abs(a[0] - sr) ? b : a))[1];
+    const richPrompt = await enhanceImagePrompt(prompt, log);
     let lastErr = "";
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const res = await fetch(`${llm.baseUrl}/images/generations`, {
           method: "POST",
           headers: { Authorization: `Bearer ${llm.apiKeys[0]}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt, aspect_ratio: ratio, response_format: "url" }),
+          body: JSON.stringify({ prompt: richPrompt, aspect_ratio: ratio, response_format: "url" }),
           signal: AbortSignal.timeout(300_000),
         });
         if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
