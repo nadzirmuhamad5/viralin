@@ -8,6 +8,69 @@ import { fetchOpenverseImage, fetchOpenverseAudio } from "../openverse";
 import { run as runCmd, tailErr } from "../exec";
 import { buildAss, type Word } from "../captions";
 import { thumb, num, type ToolCtx } from "./_shared";
+import { renderRemotion } from "../remotion-render";
+
+// potong teks segmen jadi judul pendek buat Remotion (kalimat pertama, maks 8 kata)
+function shortTitle(text: string): string {
+  const first = (text.split(/[.!?]+/)[0] || text).trim();
+  return first.split(/\s+/).slice(0, 8).join(" ").slice(0, 60) || "FAKTA";
+}
+
+/** Mode "campur": narasi dibagi 3 segmen (batas kata) — segmen 1 B-Roll video,
+ *  segmen 2 gambar AI (Ken Burns), segmen 3 Remotion (teks kinetik). Dijahit
+ *  jadi satu latar video. Gagal di satu segmen → job gagal (tanpa fallback
+ *  diam-diam, supaya campurannya memang berisi ketiganya). */
+async function buildCampurBg(
+  dir: string, naskah: string, topik: string, words: Word[], dur: number,
+  cookies: string | undefined, log: (l: string) => void
+): Promise<string> {
+  // batas segmen di kata terdekat dur/3 dan 2*dur/3, masing-masing min 1 detik
+  const idxAt = (t: number) => {
+    const i = words.findIndex((w) => w.start >= t);
+    return i < 0 ? words.length : i;
+  };
+  const i1 = idxAt(dur / 3);
+  const i2 = idxAt((2 * dur) / 3);
+  const t1 = Math.min(Math.max(words[i1]?.start ?? dur / 3, 1), dur - 2);
+  const t2 = Math.min(Math.max(words[i2]?.start ?? (2 * dur) / 3, t1 + 1), dur - 1);
+  const d1 = t1, d2 = t2 - t1, d3 = dur - t2;
+  const textOf = (from: number, to: number) =>
+    words.filter((w) => w.start >= from && w.start < to).map((w) => w.word).join(" ").trim();
+  const seg2Text = textOf(t1, t2) || naskah.slice(0, 80);
+  const seg3Text = textOf(t2, dur) || naskah.slice(-80);
+  log(`[campur] segmen ${d1.toFixed(1)}s broll + ${d2.toFixed(1)}s gambar + ${d3.toFixed(1)}s remotion`);
+
+  // segmen 1 — B-Roll (YouTube/Pexels, pakai cookies; 0 klip = gagal)
+  const keyword = await extractBrollKeyword(naskah, topik, log);
+  log(`[broll] keyword: ${keyword}`);
+  const brolls = await fetchBroll(keyword, dir, log, "auto", 1, cookies);
+  if (!brolls.length) throw new Error("B-Roll tidak ketemu (YouTube + Pexels gagal) — paste cookies YouTube di form, atau isi PEXELS_API_KEY");
+  const seg0 = path.join(dir, "mix-0.mp4");
+  const r0 = await runCmd(["ffmpeg", "-y", "-hide_banner", "-stream_loop", "-1", "-i", brolls[0],
+    "-t", String(d1), "-vf", "fps=30,scale=540:960:force_original_aspect_ratio=increase,crop=540:960,setsar=1,setpts=PTS-STARTPTS",
+    "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", seg0]);
+  if (r0.code !== 0) throw new Error("segmen B-Roll gagal: " + tailErr(r0.stderr));
+
+  // segmen 2 — gambar AI + Ken Burns (zoom pelan)
+  const img = path.join(dir, "mix-1.png");
+  await mk.zaiImage(
+    `Background sinematik vertikal 9:16 untuk video narasi ber-captions besar di tengah-bawah: ${seg2Text}. Tanpa teks, tanpa wajah closeup, gelap di area bawah tengah agar caption terbaca.`,
+    img, log);
+  const seg1 = path.join(dir, "mix-1.mp4");
+  const r1 = await runCmd(["ffmpeg", "-y", "-hide_banner", "-loop", "1", "-i", img,
+    "-vf", "scale=1080:1920,zoompan=z='min(1+0.0009*on,1.18)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=540x960:fps=30,setpts=PTS-STARTPTS",
+    "-t", String(d2), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", seg1]);
+  if (r1.code !== 0) throw new Error("segmen gambar gagal: " + tailErr(r1.stderr));
+
+  // segmen 3 — Remotion (teks kinetik dari kalimat segmen)
+  const seg2 = path.join(dir, "mix-2.mp4");
+  await renderRemotion("KontenMix", { text: shortTitle(seg3Text), frames: Math.max(Math.round(d3 * 30), 30) }, seg2, log);
+
+  // jahit ketiga segmen (normalisasi + concat filter, pola concatBroll)
+  const joined = await concatBroll([seg0, seg1, seg2], path.join(dir, "mix-bg.mp4"), log);
+  if (!joined || joined === seg0) throw new Error("jahit segmen campur gagal");
+  return joined;
+}
 
 // kalimat pertama naskah (hook) → 1-3 baris pendek buat judul besar intro; baris terakhir dikuningin
 function hookLines(naskah: string): string[] {
@@ -48,7 +111,10 @@ export async function run(ctx: ToolCtx): Promise<void> {
   let bgFile: string;
   let bgIsVideo = false;
   const bgMode = inputs.bg || "ai";
-  if (bgMode === "ai") {
+  if (bgMode === "campur") {
+    bgFile = await buildCampurBg(dir, naskah, inputs.topik || "", words, dur, inputs.cookies, log);
+    bgIsVideo = true;
+  } else if (bgMode === "ai") {
     bgFile = path.join(dir, "bg.png");
     await mk.zaiImage(bgPrompt, bgFile, log);
   } else if (bgMode === "openverse") {

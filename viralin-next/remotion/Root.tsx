@@ -4,6 +4,7 @@ import React from "react";
 import type { CalculateMetadataFunction } from "remotion";
 import { Composition } from "remotion";
 import { MotionStudio } from "./MotionStudio";
+import { KontenMix, type KontenMixProps } from "./KontenMix";
 import {
   MOTION_FPS,
   motionDefaultProps,
@@ -13,6 +14,14 @@ import {
 
 export const calculateMotionDuration: CalculateMetadataFunction<MotionStudioProps> = ({ props }) => ({
   durationInFrames: Math.max(motionDurationFrames(props), 30),
+  fps: MOTION_FPS,
+  width: 540,
+  height: 960,
+});
+
+/** Durasi segmen campur konten-tempel = props.frames (30fps). */
+export const calculateKontenMixDuration: CalculateMetadataFunction<KontenMixProps> = ({ props }) => ({
+  durationInFrames: Math.max(Math.round(props.frames || 90), 30),
   fps: MOTION_FPS,
   width: 540,
   height: 960,
@@ -30,6 +39,16 @@ export const RemotionRoot: React.FC = () => {
         height={960}
         defaultProps={motionDefaultProps()}
         calculateMetadata={calculateMotionDuration}
+      />
+      <Composition
+        id="KontenMix"
+        component={KontenMix}
+        durationInFrames={180}
+        fps={MOTION_FPS}
+        width={540}
+        height={960}
+        defaultProps={{ text: "TEKS", frames: 180 }}
+        calculateMetadata={calculateKontenMixDuration}
       />
     </>
   );
