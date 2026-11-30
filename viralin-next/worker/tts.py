@@ -8,6 +8,7 @@ import argparse
 import asyncio
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -74,7 +75,9 @@ async def synth(voice: str, text_file: str, out: str, rate: str, pitch: str) -> 
             await synth_chunk(voice, ch, part, rate, pitch)
             parts.append(part)
         if len(parts) == 1:
-            os.replace(parts[0], out)
+            # shutil.move, bukan os.replace: /tmp dan data/ beda device
+            # (job 4619db19: os.replace gagal Errno 18 cross-device link)
+            shutil.move(parts[0], out)
         else:
             lst = os.path.join(tmp, "parts.txt")
             with open(lst, "w", encoding="utf-8") as f:
