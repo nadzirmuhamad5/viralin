@@ -311,9 +311,12 @@ export async function run(ctx: ToolCtx): Promise<void> {
     `[${sfxBase + i}:a]adelay=${Math.round(s.at * 1000)},volume=${s.vol}[s${i}]`).join(";");
   const mixInputs = ["[1:a]", ...(bgmFile ? ["[bgm]"] : []), ...sfxFiles.map((_, i) => `[s${i}]`)].join("");
   const mixCount = 1 + (bgmFile ? 1 : 0) + sfxFiles.length;
+  // amix normalize=0: default-nya (normalize=1) membagi tiap input dengan
+  // jumlah input — dengan 5 input, BGM 0.15 jadi ~-56dB alias tidak kedengeran
+  // (job d0ff597c). alimiter menjaga puncak tidak clipping setelah dijumlah.
   const audioArgs = (bgmFile || sfxFiles.length)
     ? ["-filter_complex",
-       `${bgmFile ? `[2:a]volume=${bgmVol}[bgm];` : ""}${sfxChain ? sfxChain + ";" : ""}${mixInputs}amix=inputs=${mixCount}:duration=first:dropout_transition=0,afade=t=out:st=${Math.max(dur - 0.8, 0)}:d=0.8[aout]`,
+       `${bgmFile ? `[2:a]volume=${bgmVol}[bgm];` : ""}${sfxChain ? sfxChain + ";" : ""}${mixInputs}amix=inputs=${mixCount}:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.95:level=false,afade=t=out:st=${Math.max(dur - 0.8, 0)}:d=0.8[aout]`,
        "-map", "0:v", "-map", "[aout]"]
     : ["-map", "0:v", "-map", "1:a", "-af", "afade=t=out:st=" + Math.max(dur - 0.8, 0) + ":d=0.8"];
   const r = await runCmd(["ffmpeg", "-y", "-hide_banner", ...bgArgs, "-i", speech,
