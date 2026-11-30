@@ -1,14 +1,16 @@
 /** Komposisi Remotion "KontenMix" — lapisan animasi di atas footage buat mode
  *  campur konten-tempel. Footage (B-Roll / gambar Ken Burns) jadi latar utama,
  *  Remotion menambah gerakan di atasnya: zoom pelan di footage + gelembung
- *  naik + bar aksen + teks kinetik. Tanpa prop bg, jatuh ke gradient lama
- *  (komposisi tetap bisa dipakai sendiri). 9:16 540x960, 30fps, durasi dari
- *  props.frames. Narasi + caption karaoke tetap dari ffmpeg, jadi komposisi
- *  ini murni visual. */
+ *  naik + cincin denyut + sapuan cahaya + bar aksen + teks kinetik. Tanpa
+ *  prop bg, jatuh ke gradient lama (komposisi tetap bisa dipakai sendiri).
+ *  9:16 540x960, 30fps, durasi dari props.frames. Narasi + caption karaoke
+ *  tetap dari ffmpeg, jadi komposisi ini murni visual. */
 import React from "react";
 import { AbsoluteFill, OffthreadVideo, interpolate, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { BackgroundMeshGradient } from "./scenes/BackgroundMeshGradient";
 import { ParticleBubbles } from "./scenes/ParticleBubbles";
+import { PulseRing } from "./scenes/PulseRing";
+import { LightSweep } from "./scenes/LightSweep";
 import { TextKinetic } from "./scenes/TextKinetic";
 import { Grade, Grain, Vignette } from "./layers";
 
@@ -59,6 +61,8 @@ export const KontenMix: React.FC<KontenMixProps> = ({ text, bg, titleFrom, title
         <BackgroundMeshGradient accent="#ec4899" bg="#0a0a0a" bg2="#1a0a12" />
       )}
       <ParticleBubbles accent="#ec4899" />
+      <PulseRing accent="#ec4899" />
+      <LightSweep from={tf} />
       <div style={{
         position: "absolute", top: 0, left: 0, height: 6, width: barW,
         background: "linear-gradient(90deg,#ec4899,#a855f7)",
