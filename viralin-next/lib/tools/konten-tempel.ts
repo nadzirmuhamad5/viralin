@@ -122,7 +122,10 @@ async function buildCampurBg(
 
 // kalimat pertama naskah (hook) → 1-3 baris pendek buat judul besar intro; baris terakhir dikuningin
 function hookLines(naskah: string): string[] {
-  const first = (naskah.split(/[.!?]+/)[0] || "").trim().replace(/\s+/g, " ").toUpperCase();
+  // kalimat pembuka pendek ("Stop!", "Wow!") dilewati — pakai kalimat
+  // substansial pertama, kalau tidak hook hilang total (job 1340e5ab).
+  const parts = naskah.split(/[.!?]+/).map((s) => s.trim()).filter(Boolean);
+  const first = (parts.find((p) => p.length >= 8) || "").replace(/\s+/g, " ").toUpperCase();
   if (first.length < 8) return [];
   const lines: string[] = [];
   let cur = "";
