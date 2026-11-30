@@ -124,6 +124,13 @@ export const TOOLS: ToolDef[] = [
           { value: "openverse", label: "Musik Openverse (gratis, CC)" },
         ],
         hint: "Musik bebas lisensi dicari dari topik, diputar pelan di bawah narasi. Atribusi dicatat di hasil job." },
+      { key: "intro", label: "Intro", type: "select", default: "tidak",
+        options: [
+          { value: "tidak", label: "Tanpa intro" },
+          { value: "issei", label: "Intro Issei (hook besar + logo)" },
+          { value: "kata", label: "Intro kata-kata (kata muncul satu-satu)" },
+        ],
+        hint: "Issei: teks hook besar 3 detik pertama + logo. Kata-kata: kata hook muncul satu-satu di tengah." },
       { key: "preset", label: "Gaya caption", type: "select", default: "bold-impact",
         options: [], hint: "Diisi otomatis dari picker preset." },
     ],

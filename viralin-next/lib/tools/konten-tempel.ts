@@ -172,13 +172,30 @@ export async function run(ctx: ToolCtx): Promise<void> {
   }
   // ass pakai whisper word times relatif audio → langsung
   let ass = buildAss(words, { presetId, clipStart: 0, clipEnd: dur });
-  // intro ala Issei (inputs.intro === "catatan-remy"): hook BESAR 3 detik pertama di tengah, baris terakhir kuning
-  const introOn = inputs.intro === "catatan-remy";
-  if (introOn) {
+  // intro: "issei" (alias lama "catatan-remy") = hook BESAR 3 detik pertama di
+  // tengah + logo; "kata" = kata hook muncul satu-satu di tengah, tanpa logo.
+  const introMode = inputs.intro || "tidak";
+  const introIssei = introMode === "issei" || introMode === "catatan-remy";
+  const introKata = introMode === "kata";
+  if (introIssei) {
     const hook = hookLines(naskah);
     if (hook.length) {
       const body = hook.map((l, i) => (i === hook.length - 1 && hook.length > 1 ? `{\\c&H00D4FF&}${l}` : l)).join("\\N");
       ass += `Dialogue: 0,0:00:00.00,0:00:03.00,Cap,,0,0,0,,{\\an5\\fs64\\fad(150,200)}${body}\n`;
+    }
+  } else if (introKata) {
+    const hookWords = hookLines(naskah).join(" ").split(/\s+/).filter(Boolean).slice(0, 8);
+    if (hookWords.length) {
+      const n = hookWords.length;
+      const step = 3 / n;
+      const assTime = (s: number) => {
+        const cs = Math.round(s * 100);
+        return `${Math.floor(cs / 360000)}:${String(Math.floor((cs % 360000) / 6000)).padStart(2, "0")}:${String(Math.floor((cs % 6000) / 100)).padStart(2, "0")}.${String(cs % 100).padStart(2, "0")}`;
+      };
+      hookWords.forEach((w, i) => {
+        const color = i === n - 1 ? "{\\c&H00D4FF&}" : "";
+        ass += `Dialogue: 0,${assTime(i * step)},${assTime((i + 1) * step)},Cap,,0,0,0,,{\\an5\\fs64\\fad(100,100)}${color}${w}\n`;
+      });
     }
   }
   const assPath = path.join(dir, "content.ass");
@@ -205,8 +222,8 @@ export async function run(ctx: ToolCtx): Promise<void> {
     "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-c:a", "aac", "-b:a", "160k",
     "-pix_fmt", "yuv420p", "-shortest", "-movflags", "+faststart", out]);
   if (r.code !== 0) throw new Error("render konten gagal: " + tailErr(r.stderr));
-  // logo Catatan Remy pojok kiri atas selama 3 detik pertama (intro Issei)
-  if (introOn) {
+  // logo Catatan Remy pojok kiri atas selama 3 detik pertama (intro Issei saja)
+  if (introIssei) {
     const logo = path.join(process.cwd(), "assets", "catatan-remy-logo.png");
     if (await fs.stat(logo).catch(() => null)) {
       const tmp = path.join(dir, "konten-intro.mp4");
