@@ -9,6 +9,7 @@ import { run as runCmd, tailErr } from "../exec";
 import { buildAss, type Word } from "../captions";
 import { thumb, num, type ToolCtx } from "./_shared";
 import { renderRemotion } from "../remotion-render";
+import { PY, ENV } from "../config";
 
 // potong teks segmen jadi judul pendek buat Remotion (klausa pertama, maks 8 kata)
 function shortTitle(text: string): string {
@@ -16,6 +17,31 @@ function shortTitle(text: string): string {
   let out = clauses[0] || text.trim();
   if (out.split(/\s+/).length < 3 && clauses[1]) out = `${out} ${clauses[1]}`;
   return out.split(/\s+/).slice(0, 8).join(" ").slice(0, 60) || "FAKTA";
+}
+
+/** Sumber gambar buat cutout intro Issei: gambar AI / Openverse langsung, B-Roll
+ *  diambil 1 frame-nya, campur pakai gambar AI segmen 2 (mix-1.png). Gradient
+ *  tidak ada gambar → null (intro teks saja). */
+async function introCutoutSource(bgMode: string, bgFile: string, dir: string): Promise<string | null> {
+  if (bgMode === "ai" || bgMode === "openverse") return bgFile;
+  if (bgMode === "campur") return path.join(dir, "mix-1.png");
+  if (bgMode.startsWith("broll")) {
+    const frame = path.join(dir, "intro-frame.jpg");
+    const fr = await runCmd(["ffmpeg", "-y", "-v", "error", "-ss", "1", "-i", bgFile, "-frames:v", "1", "-vf", "scale=720:-1", frame]);
+    if (fr.code !== 0) return null;
+    return frame;
+  }
+  return null;
+}
+
+/** Potong subjek dari gambar (rembg u2net) + outline putih — pola intro klip-ai.
+ *  Gagal / tidak ada subjek → null (intro teks saja, job tetap jalan). */
+async function makeIntroCutout(src: string, dir: string, log: (l: string) => void): Promise<string | null> {
+  const cutout = path.join(dir, "intro-cutout.png");
+  const worker = path.join(process.cwd(), "worker", "intro_cutout.py");
+  const cr = await runCmd([PY, worker, "--in", src, "--out", cutout], { env: ENV, timeout: 180_000 });
+  if (cr.code !== 0) { log("[intro] tidak ada subjek untuk cutout — intro teks saja"); return null; }
+  return cutout;
 }
 
 /** Mode "campur": narasi dibagi 3 segmen (batas kata) — segmen 1 B-Roll video,
@@ -109,6 +135,11 @@ export async function run(ctx: ToolCtx): Promise<void> {
   const info = await mk.transcribe(wav, dir, log);
   const words: Word[] = info.segments.flatMap((s) => s.words || []);
   const dur = info.duration + 0.8;
+  // mode intro: "issei" (alias lama "catatan-remy") = hook BESAR + logo + cutout
+  // foto outline putih; "kata" = kata hook muncul satu-satu, tanpa logo/cutout.
+  const introMode = inputs.intro || "tidak";
+  const introIssei = introMode === "issei" || introMode === "catatan-remy";
+  const introKata = introMode === "kata";
   // background: gambar AI, gradient, atau video B-Roll (YouTube/Pexels)
   const bgPrompt = `Background sinematik vertikal 9:16 untuk video narasi ber-captions besar di tengah-bawah: ${(inputs.topik || naskah.slice(0, 80))}. Tanpa teks, tanpa wajah closeup, gelap di area bawah tengah agar caption terbaca.`;
   let bgFile: string;
@@ -158,6 +189,26 @@ export async function run(ctx: ToolCtx): Promise<void> {
       "-i", `gradients=s=720x1440:c0=0x050505:c1=0x123524:duration=1`, "-frames:v", "1", bgFile]);
     if (g.code !== 0) throw new Error("gradient gagal: " + tailErr(g.stderr));
   }
+  // intro Issei: cutout subjek (outline putih) ditempel di latar 0–3 detik.
+  // Dijahit ke latar DULU (sebelum render utama) supaya teks hook (ASS) tetap
+  // di atas cutout, bukan ketutup. Gagal → intro teks saja.
+  if (introIssei) {
+    const src = await introCutoutSource(bgMode, bgFile, dir);
+    const cutout = src ? await makeIntroCutout(src, dir, log) : null;
+    if (cutout) {
+      const introBg = path.join(dir, "bg-intro.mp4");
+      const bgIn = bgIsVideo ? ["-stream_loop", "-1", "-i", bgFile] : ["-loop", "1", "-i", bgFile];
+      const baseVf = bgIsVideo
+        ? "fps=30,scale=540:960:force_original_aspect_ratio=increase,crop=540:960,setsar=1,setpts=PTS-STARTPTS"
+        : "scale=540:960,setsar=1,setpts=PTS-STARTPTS";
+      const r = await runCmd(["ffmpeg", "-y", "-hide_banner", ...bgIn, "-i", cutout,
+        "-t", String(dur),
+        "-filter_complex", `[1:v]scale=540:-1[cut];[0:v]${baseVf}[base];[base][cut]overlay=0:H-h:enable='between(t,0,3)'[v]`,
+        "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", introBg]);
+      if (r.code === 0) { bgFile = introBg; bgIsVideo = true; log("[intro] cutout ditempel di latar 0–3 detik"); }
+      else log("[intro] cutout gagal ditempel — lanjut tanpa cutout");
+    }
+  }
   // BGM Openverse (opsional): musik bebas lisensi di bawah narasi, volume pelan.
   // Tidak ketemu / gagal → lanjut tanpa musik (job tidak gagal).
   let bgmFile = "";
@@ -174,9 +225,6 @@ export async function run(ctx: ToolCtx): Promise<void> {
   let ass = buildAss(words, { presetId, clipStart: 0, clipEnd: dur });
   // intro: "issei" (alias lama "catatan-remy") = hook BESAR 3 detik pertama di
   // tengah + logo; "kata" = kata hook muncul satu-satu di tengah, tanpa logo.
-  const introMode = inputs.intro || "tidak";
-  const introIssei = introMode === "issei" || introMode === "catatan-remy";
-  const introKata = introMode === "kata";
   if (introIssei) {
     const hook = hookLines(naskah);
     if (hook.length) {
