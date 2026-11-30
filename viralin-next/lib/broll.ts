@@ -16,7 +16,8 @@ type Log = (l: string) => void;
 
 const TTL_MS = 7 * 24 * 3600 * 1000; // 7 hari, ala BrollCache ClipFlow
 const MIN_BYTES = 100_000; // file < 100 KB dianggap gagal
-const SEG_SECONDS = 10; // segmen B-Roll yang diambil dari awal video
+const SEG_SECONDS = 10; // segmen B-Roll yang diambil dari video
+const SEG_SKIP = 5; // lewati 5 detik awal — biasanya title card / fade-in hitam
 
 /** Key cache deterministik dari keyword + sumber. */
 export function brollCacheKey(keyword: string, source: BrollSource): string {
@@ -79,7 +80,7 @@ async function fetchBrollYouTube(keyword: string, outBase: string, dir: string, 
         await ytdlpFetch(
           ["--no-cache-dir", "--no-warnings", "--newline",
             "-f", "best[protocol=m3u8]/best",
-            "--download-sections", `*0-${SEG_SECONDS}`,
+            "--download-sections", `*${SEG_SKIP}-${SEG_SKIP + SEG_SECONDS}`,
             "--force-keyframes-at-cuts", "--no-hls-use-mpegts", "--concurrent-fragments", "8",
             "-o", base + ".%(ext)s"],
           urls[i], cookies, log
