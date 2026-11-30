@@ -44,28 +44,28 @@ async function makeIntroCutout(src: string, dir: string, log: (l: string) => voi
   return cutout;
 }
 
-/** Mode "campur": narasi dibagi 3 segmen (batas kata) — segmen 1 B-Roll video,
- *  segmen 2 gambar AI (Ken Burns), segmen 3 Remotion (teks kinetik). Dijahit
- *  jadi satu latar video. Gagal di satu segmen → job gagal (tanpa fallback
- *  diam-diam, supaya campurannya memang berisi ketiganya). */
+/** Mode "campur": narasi dibagi 2 segmen (batas kata) — segmen 1 B-Roll video,
+ *  segmen 2 gambar AI (Ken Burns). Keduanya latar utama; Remotion bukan lagi
+ *  segmen teks sendiri, tapi lapisan animasi di atas footage (komposisi
+ *  KontenMix dengan prop bg: zoom pelan + gelembung + teks kinetik).
+ *  Gagal di satu segmen → job gagal (tanpa fallback diam-diam). */
 async function buildCampurBg(
   dir: string, naskah: string, topik: string, words: Word[], dur: number,
   cookies: string | undefined, log: (l: string) => void
 ): Promise<string> {
-  // batas segmen di kata terdekat dur/3 dan 2*dur/3, masing-masing min 1 detik
+  // batas segmen di kata terdekat dur/2, min 1 detik
   const idxAt = (t: number) => {
     const i = words.findIndex((w) => w.start >= t);
     return i < 0 ? words.length : i;
   };
-  const i1 = idxAt(dur / 3);
-  const i2 = idxAt((2 * dur) / 3);
-  const t1 = Math.min(Math.max(words[i1]?.start ?? dur / 3, 1), dur - 2);
-  const t2 = Math.min(Math.max(words[i2]?.start ?? (2 * dur) / 3, t1 + 1), dur - 1);
-  const d1 = t1, d2 = t2 - t1, d3 = dur - t2;
+  const i1 = idxAt(dur / 2);
+  const t1 = Math.min(Math.max(words[i1]?.start ?? dur / 2, 1), dur - 1);
+  const d1 = t1, d2 = dur - t1;
   const textOf = (from: number, to: number) =>
     words.filter((w) => w.start >= from && w.start < to).map((w) => w.word).join(" ").trim();
-  const seg3Text = textOf(t2, dur) || naskah.slice(-80);
-  log(`[campur] segmen ${d1.toFixed(1)}s broll + ${d2.toFixed(1)}s gambar + ${d3.toFixed(1)}s remotion`);
+  const seg1Text = textOf(0, t1) || naskah.slice(0, 80);
+  const seg2Text = textOf(t1, dur) || naskah.slice(-80);
+  log(`[campur] segmen ${d1.toFixed(1)}s broll + ${d2.toFixed(1)}s gambar, overlay Remotion di atas keduanya`);
 
   // segmen 1 — B-Roll (YouTube/Pexels, pakai cookies; 0 klip = gagal)
   const keyword = await extractBrollKeyword(naskah, topik, log);
@@ -91,13 +91,15 @@ async function buildCampurBg(
     "-t", String(d2), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", seg1]);
   if (r1.code !== 0) throw new Error("segmen gambar gagal: " + tailErr(r1.stderr));
 
-  // segmen 3 — Remotion (teks kinetik dari kalimat segmen)
-  const seg2 = path.join(dir, "mix-2.mp4");
-  await renderRemotion("KontenMix", { text: shortTitle(seg3Text), frames: Math.max(Math.round(d3 * 30), 30) }, seg2, log);
+  // overlay Remotion di atas tiap segmen (footage jadi latar, animasi di atasnya)
+  const seg0r = path.join(dir, "mix-0r.mp4");
+  await renderRemotion("KontenMix", { text: shortTitle(seg1Text), frames: Math.max(Math.round(d1 * 30), 30), bg: seg0 }, seg0r, log);
+  const seg1r = path.join(dir, "mix-1r.mp4");
+  await renderRemotion("KontenMix", { text: shortTitle(seg2Text), frames: Math.max(Math.round(d2 * 30), 30), bg: seg1 }, seg1r, log);
 
-  // jahit ketiga segmen (normalisasi + concat filter, pola concatBroll)
-  const joined = await concatBroll([seg0, seg1, seg2], path.join(dir, "mix-bg.mp4"), log);
-  if (!joined || joined === seg0) throw new Error("jahit segmen campur gagal");
+  // jahit kedua segmen (normalisasi + concat filter, pola concatBroll)
+  const joined = await concatBroll([seg0r, seg1r], path.join(dir, "mix-bg.mp4"), log);
+  if (!joined || joined === seg0r) throw new Error("jahit segmen campur gagal");
   return joined;
 }
 

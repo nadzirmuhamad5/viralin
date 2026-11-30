@@ -1,10 +1,14 @@
-/** Komposisi Remotion "KontenMix" — segmen Remotion buat mode campur konten-tempel.
- *  Satu segmen = satu kalimat/ide: latar gradient animasi + teks kinetik besar
- *  di tengah. Narasi + caption karaoke tetap dari ffmpeg (bukan dari sini),
- *  jadi komposisi ini murni visual. 9:16 540x960, 30fps, durasi dari props.frames. */
+/** Komposisi Remotion "KontenMix" — lapisan animasi di atas footage buat mode
+ *  campur konten-tempel. Footage (B-Roll / gambar Ken Burns) jadi latar utama,
+ *  Remotion menambah gerakan di atasnya: zoom pelan di footage + gelembung
+ *  naik + bar aksen + teks kinetik. Tanpa prop bg, jatuh ke gradient lama
+ *  (komposisi tetap bisa dipakai sendiri). 9:16 540x960, 30fps, durasi dari
+ *  props.frames. Narasi + caption karaoke tetap dari ffmpeg, jadi komposisi
+ *  ini murni visual. */
 import React from "react";
-import { AbsoluteFill } from "remotion";
+import { AbsoluteFill, OffthreadVideo, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
 import { BackgroundMeshGradient } from "./scenes/BackgroundMeshGradient";
+import { ParticleBubbles } from "./scenes/ParticleBubbles";
 import { TextKinetic } from "./scenes/TextKinetic";
 import { Grade, Grain, Vignette } from "./layers";
 
@@ -13,13 +17,37 @@ export type KontenMixProps = {
   text: string;
   /** Durasi segmen dalam frame (30fps). */
   frames: number;
+  /** Path absolut video latar segmen — kalau ada, footage jadi latar. */
+  bg?: string;
 };
 
-export const KontenMix: React.FC<KontenMixProps> = ({ text }) => {
+export const KontenMix: React.FC<KontenMixProps> = ({ text, bg }) => {
+  const frame = useCurrentFrame();
+  const { durationInFrames } = useVideoConfig();
   const clean = (text || "").replace(/\s+/g, " ").trim().toUpperCase();
+  // zoom pelan di footage selama segmen (gerak di foto/video, bukan cuma teks)
+  const zoom = interpolate(frame, [0, Math.max(durationInFrames - 1, 1)], [1, 1.08], {
+    extrapolateRight: "clamp",
+  });
+  // bar aksen atas: geser masuk di awal segmen
+  const barW = interpolate(frame, [0, 30], [0, 540], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
   return (
     <AbsoluteFill style={{ backgroundColor: "#0a0a0a" }}>
-      <BackgroundMeshGradient accent="#ec4899" bg="#0a0a0a" bg2="#1a0a12" />
+      {bg ? (
+        <AbsoluteFill style={{ transform: `scale(${zoom})` }}>
+          <OffthreadVideo src={bg} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+        </AbsoluteFill>
+      ) : (
+        <BackgroundMeshGradient accent="#ec4899" bg="#0a0a0a" bg2="#1a0a12" />
+      )}
+      <ParticleBubbles accent="#ec4899" />
+      <div style={{
+        position: "absolute", top: 0, left: 0, height: 6, width: barW,
+        background: "linear-gradient(90deg,#ec4899,#a855f7)",
+      }} />
       <AbsoluteFill
         style={{
           display: "flex", alignItems: "center", justifyContent: "center",
