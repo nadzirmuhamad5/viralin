@@ -6,6 +6,10 @@ type Log = (l: string) => void;
 
 let bundleCache: string | null = null;
 
+// bundle menyalin public/ saat dibuat — file per-job yang disalin sesudahnya
+// tidak kelihatan di bundle lama, jadi cache harus dibuang sebelum render campur.
+export function invalidateBundleCache(): void { bundleCache = null; }
+
 export async function renderRemotion(
   id: string,
   inputProps: Record<string, unknown>,

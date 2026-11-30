@@ -8,7 +8,7 @@ import { fetchOpenverseImage, fetchOpenverseAudio } from "../openverse";
 import { run as runCmd, tailErr } from "../exec";
 import { buildAss, type Word } from "../captions";
 import { thumb, num, type ToolCtx } from "./_shared";
-import { renderRemotion } from "../remotion-render";
+import { renderRemotion, invalidateBundleCache } from "../remotion-render";
 import { PY, ENV } from "../config";
 
 // potong teks segmen jadi judul pendek buat Remotion (klausa pertama, maks 8 kata)
@@ -104,6 +104,7 @@ async function buildCampurBg(
   const pub1 = path.join(pub, `campur-${jobId}-1.mp4`);
   await fs.copyFile(seg0, pub0);
   await fs.copyFile(seg1, pub1);
+  invalidateBundleCache(); // bundle lama tidak berisi file per-job yang baru disalin
   try {
     const seg0r = path.join(dir, "mix-0r.mp4");
     await renderRemotion("KontenMix", { text: shortTitle(seg1Text), frames: Math.max(Math.round(d1 * 30), 30), bg: `campur-${jobId}-0.mp4`, titleFrom: hasIntro ? 90 : undefined, titleUntil: hasIntro ? 210 : 120 }, seg0r, log);
