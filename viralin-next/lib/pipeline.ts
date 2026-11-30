@@ -307,8 +307,8 @@ async function makeClipIntro(opts: {
     try {
       await ttsSynth(hook.sentence, "id-ID-ArdiNeural", ttsMp3, "+0%", log);
       hasAudio = true;
-    } catch {
-      log("[intro] TTS gagal — intro tanpa suara");
+    } catch (e) {
+      log(`[intro] TTS gagal — intro tanpa suara (${String((e as Error)?.message || e).slice(0, 80)})`);
     }
     await fs.writeFile(assPath, introAss(hook.lines));
     const filt = hasPerson
@@ -316,12 +316,14 @@ async function makeClipIntro(opts: {
       : `[0:v]scale=540:960:force_original_aspect_ratio=increase,crop=540:960,gblur=sigma=40,eq=brightness=-0.2:saturation=1.15,subtitles=filename='${assPath}':fontsdir='${FONTS_DIR}'[v]`;
     const args: string[] = ["ffmpeg", "-y", "-v", "error", "-framerate", "30", "-loop", "1", "-i", frame];
     if (hasPerson) args.push("-i", cutout);
+    // intro HARUS punya trek audio — kalau TTS gagal, pakai senyap. Kalau tidak,
+    // prependIntro pecah di [0:a] dan klip jadi tanpa intro (job 038b19de).
     if (hasAudio) args.push("-i", ttsMp3);
+    else args.push("-f", "lavfi", "-t", "5", "-i", "anullsrc=r=44100:cl=stereo");
     args.push("-filter_complex", filt, "-map", "[v]");
-    if (hasAudio) args.push("-map", `${hasPerson ? 2 : 1}:a`);
-    else args.push("-an");
+    args.push("-map", `${hasPerson ? 2 : 1}:a`);
     args.push("-t", "5", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p");
-    if (hasAudio) args.push("-c:a", "aac", "-b:a", "128k");
+    args.push("-c:a", "aac", "-b:a", "128k");
     args.push("-movflags", "+faststart", outPath);
     const rr = await run(args, { timeout: 120_000 });
     await fs.rm(frame, { force: true });
