@@ -24,13 +24,22 @@ export type KontenMixProps = {
   /** Frame mulai judul tampil — intro Issei/kata 0–3 dtk punya hook
    *  sendiri, judul segmen 1 ditunda sampai frame 90 biar tidak tabrakan. */
   titleFrom?: number;
+  /** Frame judul berhenti tampil — judul cuma 3-4 detik awal segmen,
+   *  sisanya footage bersih (gelembung + zoom saja). */
+  titleUntil?: number;
 };
 
-export const KontenMix: React.FC<KontenMixProps> = ({ text, bg, titleFrom }) => {
+export const KontenMix: React.FC<KontenMixProps> = ({ text, bg, titleFrom, titleUntil }) => {
   const frame = useCurrentFrame();
   const { durationInFrames } = useVideoConfig();
   const clean = (text || "").replace(/\s+/g, " ").trim().toUpperCase();
   const tf = titleFrom ?? 0;
+  const tu = titleUntil ?? durationInFrames;
+  // judul + bar: muncul di tf, hilang pelan 0,5 dtk sebelum tu
+  const titleOpacity = interpolate(frame, [Math.max(tu - 15, tf), tu], [1, 0], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
   // zoom pelan di footage selama segmen (gerak di foto/video, bukan cuma teks)
   const zoom = interpolate(frame, [0, Math.max(durationInFrames - 1, 1)], [1, 1.08], {
     extrapolateRight: "clamp",
@@ -53,12 +62,13 @@ export const KontenMix: React.FC<KontenMixProps> = ({ text, bg, titleFrom }) => 
       <div style={{
         position: "absolute", top: 0, left: 0, height: 6, width: barW,
         background: "linear-gradient(90deg,#ec4899,#a855f7)",
+        opacity: titleOpacity,
       }} />
-      {frame >= tf && (
+      {frame >= tf && frame < tu && (
       <AbsoluteFill
         style={{
           display: "flex", alignItems: "center", justifyContent: "center",
-          padding: "0 36px",
+          padding: "0 36px", opacity: titleOpacity,
         }}
       >
         <div style={{ fontFamily: '"Montserrat XB", "Montserrat ExtraBold", sans-serif', fontWeight: 800 }}>

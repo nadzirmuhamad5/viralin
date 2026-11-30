@@ -106,9 +106,9 @@ async function buildCampurBg(
   await fs.copyFile(seg1, pub1);
   try {
     const seg0r = path.join(dir, "mix-0r.mp4");
-    await renderRemotion("KontenMix", { text: shortTitle(seg1Text), frames: Math.max(Math.round(d1 * 30), 30), bg: `campur-${jobId}-0.mp4`, titleFrom: hasIntro ? 90 : undefined }, seg0r, log);
+    await renderRemotion("KontenMix", { text: shortTitle(seg1Text), frames: Math.max(Math.round(d1 * 30), 30), bg: `campur-${jobId}-0.mp4`, titleFrom: hasIntro ? 90 : undefined, titleUntil: hasIntro ? 210 : 120 }, seg0r, log);
     const seg1r = path.join(dir, "mix-1r.mp4");
-    await renderRemotion("KontenMix", { text: shortTitle(seg2Text), frames: Math.max(Math.round(d2 * 30), 30), bg: `campur-${jobId}-1.mp4` }, seg1r, log);
+    await renderRemotion("KontenMix", { text: shortTitle(seg2Text), frames: Math.max(Math.round(d2 * 30), 30), bg: `campur-${jobId}-1.mp4`, titleUntil: 120 }, seg1r, log);
 
     // jahit kedua segmen (normalisasi + concat filter, pola concatBroll)
     const joined = await concatBroll([seg0r, seg1r], path.join(dir, "mix-bg.mp4"), log);
