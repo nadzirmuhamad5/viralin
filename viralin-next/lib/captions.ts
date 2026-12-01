@@ -147,6 +147,8 @@ export function buildAss(
     .sort((a, b) => a.start - b.start)
     .map((w) => ({
       ...w,
+      // Whisper sering salah dengar nama brand ("Remi") — normalisasi ke "Remy".
+      word: w.word.replace(/\bremi\b/gi, "Remy"),
       // geser ke timeline klip (relatif 0)
       start: Math.max(0, w.start - c0),
       end: Math.max(0.08, Math.min(w.end - c0, c1 - c0)),
