@@ -6,6 +6,7 @@ import { Composition } from "remotion";
 import { MotionStudio } from "./MotionStudio";
 import { KontenMix, type KontenMixProps } from "./KontenMix";
 import { OceanVector, type OceanVectorProps } from "./OceanVector";
+import { StickmanHowTo, type StickmanHowToProps } from "./StickmanHowTo";
 import {
   MOTION_FPS,
   motionDefaultProps,
@@ -30,6 +31,14 @@ export const calculateKontenMixDuration: CalculateMetadataFunction<KontenMixProp
 
 /** Durasi scene vector segmen 1 campur = props.frames (30fps). */
 export const calculateOceanVectorDuration: CalculateMetadataFunction<OceanVectorProps> = ({ props }) => ({
+  durationInFrames: Math.max(Math.round(props.frames || 90), 30),
+  fps: MOTION_FPS,
+  width: 540,
+  height: 960,
+});
+
+/** Durasi scene stickman how-to = props.frames (30fps). */
+export const calculateStickmanHowToDuration: CalculateMetadataFunction<StickmanHowToProps> = ({ props }) => ({
   durationInFrames: Math.max(Math.round(props.frames || 90), 30),
   fps: MOTION_FPS,
   width: 540,
@@ -68,6 +77,16 @@ export const RemotionRoot: React.FC = () => {
         height={960}
         defaultProps={{ text: "TEKS", hook: [], frames: 180 }}
         calculateMetadata={calculateOceanVectorDuration}
+      />
+      <Composition
+        id="StickmanHowTo"
+        component={StickmanHowTo}
+        durationInFrames={180}
+        fps={MOTION_FPS}
+        width={540}
+        height={960}
+        defaultProps={{ title: "JUDUL", sub: "", steps: [{ title: "LANGKAH 1", sub: "", labels: [], pose: "tenang" }], frames: 180 }}
+        calculateMetadata={calculateStickmanHowToDuration}
       />
     </>
   );

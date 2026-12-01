@@ -133,6 +133,56 @@ async function buildCampurBg(
   }
 }
 
+/** Mode "stickman": narasi dibagi 3 langkah (batas kata, pola yang sama
+ *  dengan buildCampurBg) — tiap langkah jadi satu scene vector flat gaya
+ *  referensi how-to stickman (Remotion StickmanHowTo: judul + titik
+ *  progress + pil label + stickman + garis air), ditutup scene recap.
+ *  Tanpa B-Roll / gambar AI; gagal render → job gagal. */
+async function buildStickmanBg(
+  dir: string, naskah: string, words: Word[], dur: number,
+  log: (l: string) => void, showHook = false
+): Promise<string> {
+  const idxAt = (t: number) => {
+    const i = words.findIndex((w) => w.start >= t);
+    return i < 0 ? words.length : i;
+  };
+  // batas langkah dijepit ke akhir kalimat terdekat setelah dur/3 — judul
+  // langkah (shortTitle) jadi awal kalimat, bukan potongan tengah kalimat.
+  const snapToSentence = (i: number) => {
+    for (let j = i; j < Math.min(i + 40, words.length - 1); j++) {
+      if (/[.!?]$/.test(words[j].word)) return j + 1;
+    }
+    return i;
+  };
+  const i1 = snapToSentence(idxAt(dur / 3));
+  const i2 = snapToSentence(idxAt((2 * dur) / 3));
+  const t1 = Math.min(Math.max(words[i1]?.start ?? dur / 3, 1), dur - 2);
+  const t2 = Math.min(Math.max(words[i2]?.start ?? (2 * dur) / 3, t1 + 1), dur - 1);
+  const textOf = (from: number, to: number) =>
+    words.filter((w) => w.start >= from && w.start < to).map((w) => w.word).join(" ").trim();
+  const segs = [textOf(0, t1) || naskah.slice(0, 80), textOf(t1, t2) || naskah.slice(0, 80), textOf(t2, dur) || naskah.slice(-80)];
+  const poses = ["panik", "mengapung", "tenang"] as const;
+  const clipWords = (c: string, n: number) => c.split(/\s+/).slice(0, n).join(" ");
+  const steps = segs.map((s, i) => {
+    const cls = s.split(/[.!?,;]+/).map((c) => c.trim()).filter(Boolean);
+    return {
+      title: shortTitle(s),
+      sub: cls[1] ? clipWords(cls[1], 8) : "",
+      labels: cls.slice(2, 4).map((c) => clipWords(c, 5)).filter(Boolean),
+      pose: poses[i],
+    };
+  });
+  log(`[stickman] 3 langkah + recap, ${dur.toFixed(1)}s`);
+  const out = path.join(dir, "stickman-bg.mp4");
+  await renderRemotion("StickmanHowTo", {
+    title: showHook ? hookLines(naskah).join(" ") || shortTitle(segs[0]) : shortTitle(segs[0]),
+    sub: segs[0].split(/[.!?,;]+/).map((c) => c.trim()).filter(Boolean)[1] || "",
+    steps,
+    frames: Math.max(Math.round(dur * 30), 30),
+  }, out, log);
+  return out;
+}
+
 // kalimat pertama naskah (hook) → 1-3 baris pendek buat judul besar intro; baris terakhir dikuningin
 function hookLines(naskah: string): string[] {
   // kalimat pembuka pendek ("Stop!", "Wow!") dilewati — pakai kalimat
@@ -182,6 +232,9 @@ export async function run(ctx: ToolCtx): Promise<void> {
   const bgMode = inputs.bg || "ai";
   if (bgMode === "campur") {
     bgFile = await buildCampurBg(dir, naskah, inputs.topik || "", words, dur, inputs.cookies, log, introMode !== "tidak", introIssei);
+    bgIsVideo = true;
+  } else if (bgMode === "stickman") {
+    bgFile = await buildStickmanBg(dir, naskah, words, dur, log, introIssei);
     bgIsVideo = true;
   } else if (bgMode === "ai") {
     bgFile = path.join(dir, "bg.png");
@@ -275,7 +328,8 @@ export async function run(ctx: ToolCtx): Promise<void> {
   // (campur saja), chime di CTA akhir. File hilang → SFX itu dilewati.
   const sfxDefs: { file: string; at: number; vol: number }[] = [
     { file: "sfx-whoosh.mp3", at: 0.1, vol: 0.5 },
-    ...(bgMode === "campur" ? [
+    // pop di pindah langkah (stickman juga 3 langkah, batas di dur/3)
+    ...((bgMode === "campur" || bgMode === "stickman") ? [
       { file: "sfx-pop.mp3", at: dur / 3, vol: 0.5 },
       { file: "sfx-pop.mp3", at: (2 * dur) / 3, vol: 0.5 },
     ] : []),
@@ -292,8 +346,9 @@ export async function run(ctx: ToolCtx): Promise<void> {
   // intro: "issei" (alias lama "catatan-remy") = hook BESAR 3 detik pertama di
   // tengah + logo; "kata" = kata hook muncul satu-satu di tengah, tanpa logo.
   // campur + Issei: hook sudah tampil di scene vector segmen 1 (OceanVector),
-  // ASS hook di sini akan dobel — lewati.
-  if (introIssei && bgMode !== "campur") {
+  // ASS hook di sini akan dobel — lewati. stickman sama: hook jadi judul
+  // scene pertama di StickmanHowTo.
+  if (introIssei && bgMode !== "campur" && bgMode !== "stickman") {
     const hook = hookLines(naskah);
     if (hook.length) {
       const body = hook.map((l, i) => (i === hook.length - 1 && hook.length > 1 ? `{\\c&H00D4FF&}${l}` : l)).join("\\N");
