@@ -24,11 +24,11 @@ function shortTitle(text: string): string {
 }
 
 /** Sumber gambar buat cutout intro Issei: gambar AI / Openverse langsung, B-Roll
- *  diambil 1 frame-nya, campur pakai gambar AI segmen 2 (mix-1.png). Gradient
+ *  diambil 1 frame-nya, campur pakai gambar AI segmen 3 (mix-2.png). Gradient
  *  tidak ada gambar → null (intro teks saja). */
 async function introCutoutSource(bgMode: string, bgFile: string, dir: string): Promise<string | null> {
   if (bgMode === "ai" || bgMode === "openverse") return bgFile;
-  if (bgMode === "campur") return path.join(dir, "mix-1.png");
+  if (bgMode === "campur") return path.join(dir, "mix-2.png");
   if (bgMode.startsWith("broll")) {
     const frame = path.join(dir, "intro-frame.jpg");
     const fr = await runCmd(["ffmpeg", "-y", "-v", "error", "-ss", "1", "-i", bgFile, "-frames:v", "1", "-vf", "scale=720:-1", frame]);
@@ -48,76 +48,86 @@ async function makeIntroCutout(src: string, dir: string, log: (l: string) => voi
   return cutout;
 }
 
-/** Mode "campur": narasi dibagi 2 segmen (batas kata) — segmen 1 B-Roll video,
- *  segmen 2 gambar AI (Ken Burns). Keduanya latar utama; Remotion bukan lagi
- *  segmen teks sendiri, tapi lapisan animasi di atas footage (komposisi
- *  KontenMix dengan prop bg: zoom pelan + gelembung + teks kinetik).
- *  Gagal di satu segmen → job gagal (tanpa fallback diam-diam). */
+/** Mode "campur": narasi dibagi 3 segmen (batas kata) — segmen 1 scene vector
+ *  flat (Remotion OceanVector: matahari/ombak/paus/judul serif), segmen 2
+ *  B-Roll video, segmen 3 gambar AI (Ken Burns). Segmen 2-3 tetap dilapisi
+ *  overlay Remotion (KontenMix) seperti sebelumnya. Gagal di satu segmen →
+ *  job gagal (tanpa fallback diam-diam). */
 async function buildCampurBg(
   dir: string, naskah: string, topik: string, words: Word[], dur: number,
-  cookies: string | undefined, log: (l: string) => void, hasIntro = false
+  cookies: string | undefined, log: (l: string) => void, hasIntro = false, showHook = false
 ): Promise<string> {
-  // batas segmen di kata terdekat dur/2, min 1 detik
+  // batas segmen di kata terdekat dur/3 dan 2dur/3, min 1 detik antar segmen
   const idxAt = (t: number) => {
     const i = words.findIndex((w) => w.start >= t);
     return i < 0 ? words.length : i;
   };
-  const i1 = idxAt(dur / 2);
-  const t1 = Math.min(Math.max(words[i1]?.start ?? dur / 2, 1), dur - 1);
-  const d1 = t1, d2 = dur - t1;
+  const i1 = idxAt(dur / 3);
+  const i2 = idxAt((2 * dur) / 3);
+  const t1 = Math.min(Math.max(words[i1]?.start ?? dur / 3, 1), dur - 2);
+  const t2 = Math.min(Math.max(words[i2]?.start ?? (2 * dur) / 3, t1 + 1), dur - 1);
+  const d1 = t1, d2 = t2 - t1, d3 = dur - t2;
   const textOf = (from: number, to: number) =>
     words.filter((w) => w.start >= from && w.start < to).map((w) => w.word).join(" ").trim();
   const seg1Text = textOf(0, t1) || naskah.slice(0, 80);
-  const seg2Text = textOf(t1, dur) || naskah.slice(-80);
-  log(`[campur] segmen ${d1.toFixed(1)}s broll + ${d2.toFixed(1)}s gambar, overlay Remotion di atas keduanya`);
+  const seg2Text = textOf(t1, t2) || naskah.slice(0, 80);
+  const seg3Text = textOf(t2, dur) || naskah.slice(-80);
+  log(`[campur] segmen ${d1.toFixed(1)}s vector + ${d2.toFixed(1)}s broll + ${d3.toFixed(1)}s gambar`);
 
-  // segmen 1 — B-Roll (YouTube/Pexels, pakai cookies; 0 klip = gagal)
+  // segmen 2 — B-Roll (YouTube/Pexels, pakai cookies; 0 klip = gagal)
   const keyword = await extractBrollKeyword(naskah, topik, log);
   log(`[broll] keyword: ${keyword}`);
   const brolls = await fetchBroll(keyword, dir, log, "auto", 1, cookies);
   if (!brolls.length) throw new Error("B-Roll tidak ketemu (YouTube + Pexels gagal) — paste cookies YouTube di form, atau isi PEXELS_API_KEY");
-  const seg0 = path.join(dir, "mix-0.mp4");
-  const r0 = await runCmd(["ffmpeg", "-y", "-hide_banner", "-stream_loop", "-1", "-i", brolls[0],
-    "-t", String(d1), "-vf", "fps=30,scale=540:960:force_original_aspect_ratio=increase,crop=540:960,setsar=1,setpts=PTS-STARTPTS",
-    "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", seg0]);
-  if (r0.code !== 0) throw new Error("segmen B-Roll gagal: " + tailErr(r0.stderr));
+  const seg1 = path.join(dir, "mix-1.mp4");
+  const r1 = await runCmd(["ffmpeg", "-y", "-hide_banner", "-stream_loop", "-1", "-i", brolls[0],
+    "-t", String(d2), "-vf", "fps=30,scale=540:960:force_original_aspect_ratio=increase,crop=540:960,setsar=1,setpts=PTS-STARTPTS",
+    "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", seg1]);
+  if (r1.code !== 0) throw new Error("segmen B-Roll gagal: " + tailErr(r1.stderr));
 
-  // segmen 2 — gambar AI + Ken Burns (zoom pelan).
+  // segmen 3 — gambar AI + Ken Burns (zoom pelan).
   // Prompt pakai keyword visual (bukan teks segmen mentah — kata seperti
   // "bus" bisa dibaca harfiah dan menghasilkan gambar salah topik).
-  const img = path.join(dir, "mix-1.png");
+  const img = path.join(dir, "mix-2.png");
   await mk.zaiImage(
     `Background sinematik vertikal 9:16 untuk video narasi ber-captions besar di tengah-bawah: ${keyword}. Tanpa teks, tanpa wajah closeup, gelap di area bawah tengah agar caption terbaca.`,
     img, log);
-  const seg1 = path.join(dir, "mix-1.mp4");
-  const r1 = await runCmd(["ffmpeg", "-y", "-hide_banner", "-loop", "1", "-i", img,
+  const seg2 = path.join(dir, "mix-2.mp4");
+  const r2 = await runCmd(["ffmpeg", "-y", "-hide_banner", "-loop", "1", "-i", img,
     "-vf", "scale=1080:1920,zoompan=z='min(1+0.0009*on,1.18)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=540x960:fps=30,setpts=PTS-STARTPTS",
-    "-t", String(d2), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", seg1]);
-  if (r1.code !== 0) throw new Error("segmen gambar gagal: " + tailErr(r1.stderr));
+    "-t", String(d3), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", seg2]);
+  if (r2.code !== 0) throw new Error("segmen gambar gagal: " + tailErr(r2.stderr));
 
-  // overlay Remotion di atas tiap segmen (footage jadi latar, animasi di atasnya).
-  // Remotion hanya bisa membaca file lokal via public/ (staticFile) — salin
-  // dulu dengan nama unik per job, hapus lagi setelah dijahit.
+  // overlay Remotion: segmen 1 scene vector murni, segmen 2-3 KontenMix di
+  // atas footage. Footage disalin dulu ke public/ dengan nama unik per job
+  // (Remotion hanya bisa membaca file lokal via staticFile), dihapus lagi
+  // setelah dijahit.
   const jobId = path.basename(dir);
   const pub = path.join(process.cwd(), "public");
-  const pub0 = path.join(pub, `campur-${jobId}-0.mp4`);
   const pub1 = path.join(pub, `campur-${jobId}-1.mp4`);
-  await fs.copyFile(seg0, pub0);
+  const pub2 = path.join(pub, `campur-${jobId}-2.mp4`);
   await fs.copyFile(seg1, pub1);
+  await fs.copyFile(seg2, pub2);
   invalidateBundleCache(); // bundle lama tidak berisi file per-job yang baru disalin
   try {
-    const seg0r = path.join(dir, "mix-0r.mp4");
-    await renderRemotion("KontenMix", { text: shortTitle(seg1Text), frames: Math.max(Math.round(d1 * 30), 30), bg: `campur-${jobId}-0.mp4`, titleFrom: hasIntro ? 90 : undefined, titleUntil: hasIntro ? 210 : 120 }, seg0r, log);
+    const seg0 = path.join(dir, "mix-0.mp4");
+    await renderRemotion("OceanVector", {
+      text: shortTitle(seg1Text), hook: showHook ? hookLines(naskah) : [],
+      frames: Math.max(Math.round(d1 * 30), 30),
+      titleFrom: hasIntro ? 90 : undefined, titleUntil: hasIntro ? 210 : 120,
+    }, seg0, log);
     const seg1r = path.join(dir, "mix-1r.mp4");
     await renderRemotion("KontenMix", { text: shortTitle(seg2Text), frames: Math.max(Math.round(d2 * 30), 30), bg: `campur-${jobId}-1.mp4`, titleUntil: 120 }, seg1r, log);
+    const seg2r = path.join(dir, "mix-2r.mp4");
+    await renderRemotion("KontenMix", { text: shortTitle(seg3Text), frames: Math.max(Math.round(d3 * 30), 30), bg: `campur-${jobId}-2.mp4`, titleUntil: 120 }, seg2r, log);
 
-    // jahit kedua segmen (normalisasi + concat filter, pola concatBroll)
-    const joined = await concatBroll([seg0r, seg1r], path.join(dir, "mix-bg.mp4"), log);
-    if (!joined || joined === seg0r) throw new Error("jahit segmen campur gagal");
+    // jahit ketiga segmen (normalisasi + concat filter, pola concatBroll)
+    const joined = await concatBroll([seg0, seg1r, seg2r], path.join(dir, "mix-bg.mp4"), log);
+    if (!joined || joined === seg0) throw new Error("jahit segmen campur gagal");
     return joined;
   } finally {
-    await fs.rm(pub0, { force: true }).catch(() => undefined);
     await fs.rm(pub1, { force: true }).catch(() => undefined);
+    await fs.rm(pub2, { force: true }).catch(() => undefined);
   }
 }
 
@@ -169,7 +179,7 @@ export async function run(ctx: ToolCtx): Promise<void> {
   let bgIsVideo = false;
   const bgMode = inputs.bg || "ai";
   if (bgMode === "campur") {
-    bgFile = await buildCampurBg(dir, naskah, inputs.topik || "", words, dur, inputs.cookies, log, introMode !== "tidak");
+    bgFile = await buildCampurBg(dir, naskah, inputs.topik || "", words, dur, inputs.cookies, log, introMode !== "tidak", introIssei);
     bgIsVideo = true;
   } else if (bgMode === "ai") {
     bgFile = path.join(dir, "bg.png");
@@ -260,7 +270,10 @@ export async function run(ctx: ToolCtx): Promise<void> {
   // (campur saja), chime di CTA akhir. File hilang → SFX itu dilewati.
   const sfxDefs: { file: string; at: number; vol: number }[] = [
     { file: "sfx-whoosh.mp3", at: 0.1, vol: 0.5 },
-    ...(bgMode === "campur" ? [{ file: "sfx-pop.mp3", at: dur / 2, vol: 0.5 }] : []),
+    ...(bgMode === "campur" ? [
+      { file: "sfx-pop.mp3", at: dur / 3, vol: 0.5 },
+      { file: "sfx-pop.mp3", at: (2 * dur) / 3, vol: 0.5 },
+    ] : []),
     { file: "sfx-chime.mp3", at: Math.max(dur - 4, 0.5), vol: 0.5 },
   ];
   const sfxFiles: { file: string; at: number; vol: number }[] = [];
@@ -273,7 +286,9 @@ export async function run(ctx: ToolCtx): Promise<void> {
   let ass = buildAss(words, { presetId, clipStart: 0, clipEnd: dur });
   // intro: "issei" (alias lama "catatan-remy") = hook BESAR 3 detik pertama di
   // tengah + logo; "kata" = kata hook muncul satu-satu di tengah, tanpa logo.
-  if (introIssei) {
+  // campur + Issei: hook sudah tampil di scene vector segmen 1 (OceanVector),
+  // ASS hook di sini akan dobel — lewati.
+  if (introIssei && bgMode !== "campur") {
     const hook = hookLines(naskah);
     if (hook.length) {
       const body = hook.map((l, i) => (i === hook.length - 1 && hook.length > 1 ? `{\\c&H00D4FF&}${l}` : l)).join("\\N");
