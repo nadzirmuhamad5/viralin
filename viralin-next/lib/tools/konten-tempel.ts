@@ -206,25 +206,29 @@ function poseForBeat(text: string): "panik" | "mengapung" | "tenang" {
  *  tanpa dialog, tanpa tokoh kedua, tanpa bubble. Tanpa B-Roll / gambar
  *  AI; gagal render → job gagal. */
 // Teks beat dari naskah (bukan Whisper) — salah dengar Whisper tampil di judul besar.
+// Batas slice di-snap ke batas kalimat supaya judul tidak mulai dari ekor kalimat sebelumnya.
 function naskahTextsForBeats(naskah: string, words: Word[], idx: number[]): string[] {
   const nw = naskah.split(/\s+/).filter(Boolean);
   const totalW = Math.max(words.length, 1);
-  const slice = (a: number, b: number) => {
+  const raw = (a: number, b: number) => {
     const s = Math.min(Math.round((a / totalW) * nw.length), Math.max(nw.length - 1, 0));
     const e = Math.max(Math.round((b / totalW) * nw.length), s + 1);
-    return nw.slice(s, e).join(" ");
+    return [s, e] as const;
   };
-  return [
-    slice(0, idx[0]) || naskah.slice(0, 80),
-    slice(idx[0], idx[1]) || naskah.slice(0, 80),
-    slice(idx[1], idx[2]) || naskah.slice(0, 80),
-    slice(idx[2], words.length) || naskah.slice(-80),
-  ];
+  const bounds = [raw(0, idx[0]), raw(idx[0], idx[1]), raw(idx[1], idx[2]), raw(idx[2], words.length)];
+  const endSent = (w: string) => /[.!?]$/.test(w);
+  return bounds.map(([s, e], k) => {
+    let a = s, b = e;
+    if (k > 0) { while (a < b && !endSent(nw[a - 1] || "")) a++; if (a >= b) a = s; }
+    if (k < 3) { while (b > a && !endSent(nw[b - 1] || "")) b--; if (b <= a) b = e; }
+    const t = nw.slice(a, b).join(" ");
+    return t || (k < 3 ? naskah.slice(0, 80) : naskah.slice(-80));
+  });
 }
 
 async function buildStoryBg(
-  dir: string, naskah: string, words: Word[], dur: number,
-  log: (l: string) => void, showHook = false
+  dir: string, naskah: string, topik: string, words: Word[], dur: number,
+  log: (l: string) => void, showHook = false, cookies?: string
 ): Promise<string> {
   const i1 = snapToSentence(words, wordIdxAt(words, dur / 4));
   const i2 = snapToSentence(words, wordIdxAt(words, dur / 2));
@@ -246,15 +250,71 @@ async function buildStoryBg(
       pose,
     };
   });
-  log(`[story] 4 beat narasi, ${dur.toFixed(1)}s`);
-  const out = path.join(dir, "story-bg.mp4");
-  await renderRemotion("StickmanStory", {
-    title: showHook ? hookLines(naskah).join(" ") || shortTitle(texts[0]) : shortTitle(texts[0]),
-    sub: texts[0].split(/[.!?,;]+/).map((c) => c.trim()).filter(Boolean)[1] || "",
-    beats,
-    frames: Math.max(Math.round(dur * 30), 30),
-  }, out, log);
-  return out;
+  const durs = [t1, t2 - t1, t3 - t2, dur - t3];
+  log(`[story] 4 beat narasi, ${dur.toFixed(1)}s — campur: anim + B-Roll + gambar + anim`);
+
+  // Media campur: beat 2 = B-Roll, beat 3 = gambar AI (Ken Burns).
+  // Gagal → beat itu jatuh ke animasi (jangan gagalkan job), tapi dicatat.
+  const keyword = await extractBrollKeyword(naskah, topik, log).catch(() => "");
+  log(`[story] keyword: ${keyword || "(kosong)"}`);
+  const jobId = path.basename(dir);
+  const pub = path.join(process.cwd(), "public");
+  let brollPub = "";
+  let imgPub = "";
+  try {
+    if (keyword) {
+      const clips = await fetchBroll(keyword, dir, log, "auto", 1, cookies).catch(() => []);
+      if (clips.length) {
+        const seg = path.join(dir, "story-broll.mp4");
+        const r = await runCmd(["ffmpeg", "-y", "-hide_banner", "-stream_loop", "-1", "-i", clips[0],
+          "-t", String(durs[1]), "-vf", "fps=30,scale=540:960:force_original_aspect_ratio=increase,crop=540:960,setsar=1,setpts=PTS-STARTPTS",
+          "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", seg]);
+        if (r.code === 0) {
+          brollPub = `story-${jobId}-broll.mp4`;
+          await fs.copyFile(seg, path.join(pub, brollPub));
+        } else log(`[story] trim B-Roll gagal — beat 2 pakai animasi`);
+      } else log(`[story] B-Roll tidak ketemu — beat 2 pakai animasi`);
+    }
+    if (keyword) {
+      const img = path.join(dir, "story-img.png");
+      try {
+        await mk.zaiImage(
+          `Background sinematik vertikal 9:16 untuk video narasi ber-captions besar di tengah-bawah: ${keyword}. Tanpa teks, tanpa wajah closeup, gelap di area bawah tengah agar caption terbaca.`,
+          img, log);
+        const seg = path.join(dir, "story-img.mp4");
+        const r = await runCmd(["ffmpeg", "-y", "-hide_banner", "-loop", "1", "-i", img,
+          "-vf", "scale=1080:1920,zoompan=z='min(1+0.0009*on,1.18)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=540x960:fps=30,setpts=PTS-STARTPTS",
+          "-t", String(durs[2]), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", seg]);
+        if (r.code === 0) {
+          imgPub = `story-${jobId}-img.mp4`;
+          await fs.copyFile(seg, path.join(pub, imgPub));
+        } else log(`[story] Ken Burns gagal — beat 3 pakai animasi`);
+      } catch { log(`[story] gambar AI gagal — beat 3 pakai animasi`); }
+    }
+    invalidateBundleCache(); // bundle lama tidak berisi file per-job yang baru disalin
+    const segs: string[] = [];
+    for (let k = 0; k < 4; k++) {
+      const seg = path.join(dir, `story-seg${k}.mp4`);
+      await renderRemotion("StickmanStory", {
+        title: k === 0 && showHook ? hookLines(naskah).join(" ") || beats[0].title : beats[k].title,
+        sub: beats[k].sub,
+        beats: [beats[k]],
+        frames: Math.max(Math.round(durs[k] * 30), 30),
+        bg: k === 1 ? (brollPub || undefined) : k === 2 ? (imgPub || undefined) : undefined,
+        titleFrom: k === 0 && showHook ? 90 : 0,
+        dotCount: 4,
+        dotActive: k,
+      }, seg, log);
+      segs.push(seg);
+    }
+    const out = path.join(dir, "story-bg.mp4");
+    const joined = await concatBroll(segs, out, log);
+    if (!joined || joined === segs[0]) throw new Error("jahit segmen cerita gagal");
+    return joined;
+  } finally {
+    if (brollPub) await fs.rm(path.join(pub, brollPub), { force: true }).catch(() => undefined);
+    if (imgPub) await fs.rm(path.join(pub, imgPub), { force: true }).catch(() => undefined);
+  }
 }
 
 // kalimat pertama naskah (hook) → 1-3 baris pendek buat judul besar intro; baris terakhir dikuningin
@@ -311,7 +371,7 @@ export async function run(ctx: ToolCtx): Promise<void> {
     bgFile = await buildStickmanBg(dir, naskah, words, dur, log, introIssei);
     bgIsVideo = true;
   } else if (bgMode === "stickman-story") {
-    bgFile = await buildStoryBg(dir, naskah, words, dur, log, introIssei);
+    bgFile = await buildStoryBg(dir, naskah, inputs.topik || "", words, dur, log, introIssei, inputs.cookies);
     bgIsVideo = true;
   } else if (bgMode === "ai") {
     bgFile = path.join(dir, "bg.png");
