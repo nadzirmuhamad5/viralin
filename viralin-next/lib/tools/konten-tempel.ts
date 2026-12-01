@@ -13,6 +13,8 @@ import { PY, ENV } from "../config";
 
 // potong teks segmen jadi judul pendek buat Remotion (klausa pertama, maks 8 kata)
 function shortTitle(text: string): string {
+  // Whisper sering salah dengar nama brand ("Remi") — normalisasi ke "Remy".
+  text = text.replace(/\bremi\b/gi, "Remy");
   const clauses = text.split(/[.!?,;]+/).map((s) => s.trim()).filter(Boolean);
   let out = clauses[0] || text.trim();
   if (out.split(/\s+/).length < 3 && clauses[1]) out = `${out} ${clauses[1]}`;
@@ -43,7 +45,7 @@ async function introCutoutSource(bgMode: string, bgFile: string, dir: string): P
 async function makeIntroCutout(src: string, dir: string, log: (l: string) => void): Promise<string | null> {
   const cutout = path.join(dir, "intro-cutout.png");
   const worker = path.join(process.cwd(), "worker", "intro_cutout.py");
-  const cr = await runCmd([PY, worker, "--in", src, "--out", cutout], { env: ENV, timeout: 180_000 });
+  const cr = await runCmd([PY, worker, "--in", src, "--out", cutout, "--tight"], { env: ENV, timeout: 180_000 });
   if (cr.code !== 0) { log("[intro] tidak ada subjek untuk cutout — intro teks saja"); return null; }
   return cutout;
 }
@@ -236,7 +238,10 @@ export async function run(ctx: ToolCtx): Promise<void> {
         : "scale=540:960,setsar=1,setpts=PTS-STARTPTS";
       const r = await runCmd(["ffmpeg", "-y", "-hide_banner", ...bgIn, "-i", cutout,
         "-t", String(dur),
-        "-filter_complex", `[1:v]scale=540:-1[cut];[0:v]${baseVf}[base];[base][cut]overlay=0:H-h:enable='between(t,0,3)'[v]`,
+        // cutout kecil (~57% lebar) di tengah bawah, di atas ombak — judul hook
+        // 0–3 dtk (tengah frame) tidak ketutup; --tight bikin H-h menempelkan
+        // subjeknya, bukan canvas transparan.
+        "-filter_complex", `[1:v]scale=310:-1[cut];[0:v]${baseVf}[base];[base][cut]overlay=(W-w)/2:H-h:enable='between(t,0,3)'[v]`,
         "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", introBg]);
       if (r.code === 0) { bgFile = introBg; bgIsVideo = true; log("[intro] cutout ditempel di latar 0–3 detik"); }
       else log("[intro] cutout gagal ditempel — lanjut tanpa cutout");

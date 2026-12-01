@@ -78,8 +78,9 @@ const Whale: React.FC = () => {
   const opacity = interpolate(frame, [f * 0.5, f * 0.57, f * 0.79, f * 0.86], [0, 1, 1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   return (
     <svg width={175} height={117} viewBox="0 0 120 80" style={{ position: "absolute", left: "50%", top: 675, marginLeft: -87, opacity, transform: `translateY(${y}px)` }}>
-      <path d="M60 8 C46 2 34 6 36 18 C38 28 50 32 60 40 C70 32 82 28 84 18 C86 6 74 2 60 8 Z" fill={INK} />
-      <path d="M54 38 L66 38 L64 62 L56 62 Z" fill={INK} />
+      {/* fluke lebar-pipih (108x32): dua lobe + lekuk tengah dalam, bukan hati */}
+      <path d="M60 26 C55 12 38 6 24 10 C12 13 6 20 10 28 C16 36 34 38 48 36 C54 35 58 36 60 38 C62 36 66 35 72 36 C86 38 104 36 110 28 C114 20 108 13 96 10 C82 6 65 12 60 26 Z" fill={INK} />
+      <path d="M54 38 L66 38 L63 64 L57 64 Z" fill={INK} />
     </svg>
   );
 };

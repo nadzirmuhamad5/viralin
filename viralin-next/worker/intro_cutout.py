@@ -16,6 +16,7 @@ def main() -> None:
     ap.add_argument("--in", dest="inp", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--outline", type=int, default=10, help="tebal outline putih (px)")
+    ap.add_argument("--tight", action="store_true", help="potong canvas ke bbox subjek (buat overlay yang diposisikan dari bawah)")
     ap.add_argument("--min-frac", type=float, default=0.05, help="fraksi frame minimal untuk orang")
     a = ap.parse_args()
 
@@ -53,6 +54,11 @@ def main() -> None:
     white = Image.new("RGBA", (w, h), (255, 255, 255, 255))
     out.paste(white, (0, 0), Image.fromarray((dil * 255).astype(np.uint8)))
     out.paste(cut, (0, 0), cut)
+    if a.tight:
+        # potong ke bbox outline — tanpa ini overlay H-h menempelkan canvas
+        # penuh (subjek di atas, transparan di bawah), bukan subjeknya.
+        ys, xs = np.where(dil)
+        out = out.crop((int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1))
     out.save(a.out)
     print(f"[cutout] selesai -> {a.out}", file=sys.stderr)
 
