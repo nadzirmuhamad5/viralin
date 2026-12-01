@@ -205,6 +205,23 @@ function poseForBeat(text: string): "panik" | "mengapung" | "tenang" {
  *  stickman yang memerankan beat lewat pose + garis air). Murni narasi:
  *  tanpa dialog, tanpa tokoh kedua, tanpa bubble. Tanpa B-Roll / gambar
  *  AI; gagal render → job gagal. */
+// Teks beat dari naskah (bukan Whisper) — salah dengar Whisper tampil di judul besar.
+function naskahTextsForBeats(naskah: string, words: Word[], idx: number[]): string[] {
+  const nw = naskah.split(/\s+/).filter(Boolean);
+  const totalW = Math.max(words.length, 1);
+  const slice = (a: number, b: number) => {
+    const s = Math.min(Math.round((a / totalW) * nw.length), Math.max(nw.length - 1, 0));
+    const e = Math.max(Math.round((b / totalW) * nw.length), s + 1);
+    return nw.slice(s, e).join(" ");
+  };
+  return [
+    slice(0, idx[0]) || naskah.slice(0, 80),
+    slice(idx[0], idx[1]) || naskah.slice(0, 80),
+    slice(idx[1], idx[2]) || naskah.slice(0, 80),
+    slice(idx[2], words.length) || naskah.slice(-80),
+  ];
+}
+
 async function buildStoryBg(
   dir: string, naskah: string, words: Word[], dur: number,
   log: (l: string) => void, showHook = false
@@ -215,18 +232,18 @@ async function buildStoryBg(
   const t1 = Math.min(Math.max(words[i1]?.start ?? dur / 4, 1), dur - 3);
   const t2 = Math.min(Math.max(words[i2]?.start ?? dur / 2, t1 + 1), dur - 2);
   const t3 = Math.min(Math.max(words[i3]?.start ?? (3 * dur) / 4, t2 + 1), dur - 1);
-  const texts = [
-    textOf(words, 0, t1) || naskah.slice(0, 80),
-    textOf(words, t1, t2) || naskah.slice(0, 80),
-    textOf(words, t2, t3) || naskah.slice(0, 80),
-    textOf(words, t3, dur) || naskah.slice(-80),
-  ];
+  const texts = naskahTextsForBeats(naskah, words, [i1, i2, i3]);
+  let prevPose = "";
   const beats = texts.map((s) => {
     const cls = s.split(/[.!?,;]+/).map((c) => c.trim()).filter(Boolean);
+    let pose = poseForBeat(s);
+    // Pose sama 4 beat membosankan — ganti pose netral biar bervariasi (panik dibiarkan).
+    if (pose === prevPose && pose !== "panik") pose = pose === "mengapung" ? "tenang" : "mengapung";
+    prevPose = pose;
     return {
       title: shortTitle(s),
       sub: cls[1] ? clipWords(cls[1], 8) : "",
-      pose: poseForBeat(s),
+      pose,
     };
   });
   log(`[story] 4 beat narasi, ${dur.toFixed(1)}s`);
