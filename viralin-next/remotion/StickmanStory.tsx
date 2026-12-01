@@ -61,7 +61,7 @@ export const StickmanStory: React.FC<StickmanStoryProps> = ({ title, sub, beats,
       {bg ? <AbsoluteFill style={{ backgroundColor: "rgba(0,0,0,0.45)" }} /> : null}
       <div style={{ position: "absolute", inset: 0, opacity: fade }}>
         <div style={{ position: "absolute", left: 0, right: 0, top: 48, padding: "0 28px", display: "flex", flexDirection: "column", alignItems: "center", gap: 12, opacity: titleFade }}>
-          <div style={{ fontFamily: FONT, fontWeight: 800, fontSize: 40, lineHeight: 1.15, color: WHITE, textAlign: "center" }}>{scene === 0 ? title : beat.title}</div>
+          <div style={{ fontFamily: FONT, fontWeight: 800, fontSize: 40, lineHeight: 1.15, color: WHITE, textAlign: "center" }}>{(scene === 0 ? title : beat.title).toUpperCase()}</div>
           {(scene === 0 ? sub : beat.sub) && <div style={{ fontFamily: FONT, fontWeight: 600, fontSize: 21, lineHeight: 1.3, color: GRAY, textAlign: "center" }}>{scene === 0 ? sub : beat.sub}</div>}
           <Dots count={dotCount ?? n} active={dotActive ?? scene} />
         </div>

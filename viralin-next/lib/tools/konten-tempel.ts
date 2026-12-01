@@ -481,9 +481,12 @@ export async function run(ctx: ToolCtx): Promise<void> {
   // intro: "issei" (alias lama "catatan-remy") = hook BESAR 3 detik pertama di
   // tengah + logo; "kata" = kata hook muncul satu-satu di tengah, tanpa logo.
   // campur + Issei: hook sudah tampil di scene vector segmen 1 (OceanVector),
-  // ASS hook di sini akan dobel — lewati. stickman/story sama: hook jadi judul
-  // scene pertama di StickmanHowTo/StickmanStory.
-  if (introIssei && bgMode !== "campur" && bgMode !== "stickman" && bgMode !== "stickman-story") {
+  // ASS hook di sini akan dobel — lewati. stickman sama: hook jadi judul
+  // scene pertama di StickmanHowTo. stickman-story TIDAK dilewati: judul
+  // komposisinya ditunda ke frame 90 (titleFrom) supaya logo tidak menutupi,
+  // jadi ASS hook-lah yang menampilkan hook di 0–3 dtk (kalau dilewati juga,
+  // 3 detik pertama tidak ada hook sama sekali — regresi v2).
+  if (introIssei && bgMode !== "campur" && bgMode !== "stickman") {
     const hook = hookLines(naskah);
     if (hook.length) {
       const body = hook.map((l, i) => (i === hook.length - 1 && hook.length > 1 ? `{\\c&H00D4FF&}${l}` : l)).join("\\N");
