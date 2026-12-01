@@ -438,7 +438,7 @@ async function enhanceImagePrompt(prompt: string, log?: (l: string) => void): Pr
   try {
     const rich = await zaiChat(
       "You write image prompts for a text-to-image model. Reply with ONLY the rewritten prompt, one paragraph, in English, no quotes, no explanation.",
-      `Rewrite this image prompt into a rich, detailed English prompt for a vertical 9:16 cinematic background photo for a narration video. Describe the subject, environment, lighting, mood, and composition in detail. Keep the lower-center area dark and empty so big captions stay readable. Absolutely no text, no words, no letters, no watermark in the image.\n\nPrompt: ${prompt}`,
+      `Rewrite this image prompt into a rich, detailed English prompt for a vertical 9:16 cinematic background for a narration video. Describe the subject, environment, lighting, mood, and composition in detail. Preserve the art style named in the prompt (for example flat 2D cartoon illustration) — do not turn it into a photorealistic photo. Keep the lower-center area dark and empty so big captions stay readable. Absolutely no text, no words, no letters, no watermark in the image.\n\nPrompt: ${prompt}`,
       log
     );
     const clean = rich.replace(/^["']|["']$/g, "").trim();

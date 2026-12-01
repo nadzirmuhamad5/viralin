@@ -199,12 +199,11 @@ function poseForBeat(text: string): "panik" | "mengapung" | "tenang" {
   return "tenang";
 }
 
-/** Mode "stickman-story": narasi dibagi 4 beat cerita (batas kalimat,
- *  pola yang sama dengan buildStickmanBg) — tiap beat jadi satu scene
- *  vector flat (Remotion StickmanStory: judul + titik progress + 1
- *  stickman yang memerankan beat lewat pose + garis air). Murni narasi:
- *  tanpa dialog, tanpa tokoh kedua, tanpa bubble. Tanpa B-Roll / gambar
- *  AI; gagal render → job gagal. */
+/** Mode "stickman-story": narasi dibagi 4 beat cerita (batas kalimat) —
+ *  campur: beat 1 & 4 ilustrasi kartun 2D gaya Jagat Bertanya (gambar AI
+ *  + Ken Burns), beat 2 B-Roll, beat 3 gambar AI sinematik. Tanpa
+ *  stickman di beat manapun. Gagal media → beat itu jatuh ke animasi
+ *  navy (job tetap jalan), dicatat di log. */
 // Teks beat dari naskah (bukan Whisper) — salah dengar Whisper tampil di judul besar.
 // Batas slice di-snap ke batas kalimat supaya judul tidak mulai dari ekor kalimat sebelumnya.
 function naskahTextsForBeats(naskah: string, words: Word[], idx: number[]): string[] {
@@ -251,16 +250,36 @@ async function buildStoryBg(
     };
   });
   const durs = [t1, t2 - t1, t3 - t2, dur - t3];
-  log(`[story] 4 beat narasi, ${dur.toFixed(1)}s — campur: anim + B-Roll + gambar + anim`);
+  log(`[story] 4 beat narasi, ${dur.toFixed(1)}s — campur: ilustrasi Jagat + B-Roll + gambar + ilustrasi Jagat`);
 
-  // Media campur: beat 2 = B-Roll, beat 3 = gambar AI (Ken Burns).
-  // Gagal → beat itu jatuh ke animasi (jangan gagalkan job), tapi dicatat.
+  // Media campur: beat 1 & 4 = ilustrasi kartun Jagat, beat 2 = B-Roll,
+  // beat 3 = gambar AI (Ken Burns). Gagal → beat itu jatuh ke animasi
+  // (jangan gagalkan job), tapi dicatat.
   const keyword = await extractBrollKeyword(naskah, topik, log).catch(() => "");
   log(`[story] keyword: ${keyword || "(kosong)"}`);
   const jobId = path.basename(dir);
   const pub = path.join(process.cwd(), "public");
+  // Gambar AI → video Ken Burns (pola beat 3) — gagal → "" (beat pakai animasi).
+  const storyImageSeg = async (prompt: string, base: string, secs: number): Promise<string> => {
+    const img = path.join(dir, `${base}.png`);
+    try { await mk.zaiImage(prompt, img, log); }
+    catch { log(`[story] gambar AI ${base} gagal — beat pakai animasi`); return ""; }
+    const seg = path.join(dir, `${base}.mp4`);
+    const r = await runCmd(["ffmpeg", "-y", "-hide_banner", "-loop", "1", "-i", img,
+      "-vf", "scale=1080:1920,zoompan=z='min(1+0.0009*on,1.18)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=540x960:fps=30,setpts=PTS-STARTPTS",
+      "-t", String(secs), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", seg]);
+    if (r.code !== 0) { log(`[story] Ken Burns ${base} gagal — beat pakai animasi`); return ""; }
+    const pubName = `story-${jobId}-${base}.mp4`;
+    await fs.copyFile(seg, path.join(pub, pubName));
+    return pubName;
+  };
+  // Prompt ilustrasi kartun 2D gaya Jagat Bertanya buat beat animasi (1 & 4).
+  const jagatPrompt = (subject: string) =>
+    `Ilustrasi kartun 2D flat vertikal 9:16 gaya channel fakta Indonesia: ${subject}. Laut biru-hijau, matahari oranye, bentuk sederhana, warna flat. Tanpa teks, tanpa stickman, tanpa karakter, tanpa wajah. Area bawah tengah gelap agar caption terbaca.`;
   let brollPub = "";
   let imgPub = "";
+  let jagatPub0 = "";
+  let jagatPub3 = "";
   try {
     if (keyword) {
       const clips = await fetchBroll(keyword, dir, log, "auto", 1, cookies).catch(() => []);
@@ -276,21 +295,15 @@ async function buildStoryBg(
       } else log(`[story] B-Roll tidak ketemu — beat 2 pakai animasi`);
     }
     if (keyword) {
-      const img = path.join(dir, "story-img.png");
-      try {
-        await mk.zaiImage(
-          `Background sinematik vertikal 9:16 untuk video narasi ber-captions besar di tengah-bawah: ${keyword}. Tanpa teks, tanpa wajah closeup, gelap di area bawah tengah agar caption terbaca.`,
-          img, log);
-        const seg = path.join(dir, "story-img.mp4");
-        const r = await runCmd(["ffmpeg", "-y", "-hide_banner", "-loop", "1", "-i", img,
-          "-vf", "scale=1080:1920,zoompan=z='min(1+0.0009*on,1.18)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=540x960:fps=30,setpts=PTS-STARTPTS",
-          "-t", String(durs[2]), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", seg]);
-        if (r.code === 0) {
-          imgPub = `story-${jobId}-img.mp4`;
-          await fs.copyFile(seg, path.join(pub, imgPub));
-        } else log(`[story] Ken Burns gagal — beat 3 pakai animasi`);
-      } catch { log(`[story] gambar AI gagal — beat 3 pakai animasi`); }
+      imgPub = await storyImageSeg(
+        `Background sinematik vertikal 9:16 untuk video narasi ber-captions besar di tengah-bawah: ${keyword}. Tanpa teks, tanpa wajah closeup, gelap di area bawah tengah agar caption terbaca.`,
+        "story-img", durs[2]);
     }
+    // Beat 1 & 4: ilustrasi kartun Jagat dari judul beat (bukan navy kosong).
+    // Tidak butuh keyword — subjek dari judul beat, jadi tetap jalan walau
+    // keyword LLM gagal.
+    jagatPub0 = await storyImageSeg(jagatPrompt(beats[0].title), "story-jagat0", durs[0]);
+    jagatPub3 = await storyImageSeg(jagatPrompt(beats[3].title), "story-jagat3", durs[3]);
     invalidateBundleCache(); // bundle lama tidak berisi file per-job yang baru disalin
     const segs: string[] = [];
     for (let k = 0; k < 4; k++) {
@@ -300,7 +313,7 @@ async function buildStoryBg(
         sub: beats[k].sub,
         beats: [beats[k]],
         frames: Math.max(Math.round(durs[k] * 30), 30),
-        bg: k === 1 ? (brollPub || undefined) : k === 2 ? (imgPub || undefined) : undefined,
+        bg: k === 0 ? (jagatPub0 || undefined) : k === 1 ? (brollPub || undefined) : k === 2 ? (imgPub || undefined) : (jagatPub3 || undefined),
         titleFrom: k === 0 && showHook ? 90 : 0,
         dotCount: 4,
         dotActive: k,
@@ -313,8 +326,9 @@ async function buildStoryBg(
     if (!joined || joined === segs[0]) throw new Error("jahit segmen cerita gagal");
     return joined;
   } finally {
-    if (brollPub) await fs.rm(path.join(pub, brollPub), { force: true }).catch(() => undefined);
-    if (imgPub) await fs.rm(path.join(pub, imgPub), { force: true }).catch(() => undefined);
+    for (const f of [brollPub, imgPub, jagatPub0, jagatPub3]) {
+      if (f) await fs.rm(path.join(pub, f), { force: true }).catch(() => undefined);
+    }
   }
 }
 
