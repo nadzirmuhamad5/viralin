@@ -11,10 +11,16 @@ import { thumb, num, type ToolCtx } from "./_shared";
 import { renderRemotion, invalidateBundleCache } from "../remotion-render";
 import { PY, ENV } from "../config";
 
+// Whisper sering salah dengar "sperma" jadi "perma" — perbaiki hanya kalau
+// topik/naskah memang tentang sperma ("perma" bisa jadi kata valid di konteks lain).
+const aboutSperma = (naskah: string, topik = "") => /sperma/i.test(naskah) || /sperma/i.test(topik);
+
 // potong teks segmen jadi judul pendek buat Remotion (klausa pertama, maks 8 kata)
-function shortTitle(text: string): string {
+function shortTitle(text: string, sperma = false): string {
   // Whisper sering salah dengar nama brand ("Remi") — normalisasi ke "Remy".
   text = text.replace(/\bremi\b/gi, "Remy");
+  // "sperma" sering jadi "perma" — perbaiki hanya kalau topik/naskah memang tentang sperma.
+  if (sperma) text = text.replace(/\bperma\b/gi, "sperma");
   const clauses = text.split(/[.!?,;]+/).map((s) => s.trim()).filter(Boolean);
   let out = clauses[0] || text.trim();
   if (out.split(/\s+/).length < 3 && clauses[1]) out = `${out} ${clauses[1]}`;
@@ -57,7 +63,8 @@ async function makeIntroCutout(src: string, dir: string, log: (l: string) => voi
  *  job gagal (tanpa fallback diam-diam). */
 async function buildCampurBg(
   dir: string, naskah: string, topik: string, words: Word[], dur: number,
-  cookies: string | undefined, log: (l: string) => void, hasIntro = false, showHook = false
+  cookies: string | undefined, log: (l: string) => void, hasIntro = false, showHook = false,
+  brollCount = 3
 ): Promise<string> {
   // batas segmen di kata terdekat dur/3 dan 2dur/3, min 1 detik antar segmen
   const idxAt = (t: number) => {
@@ -74,15 +81,22 @@ async function buildCampurBg(
   const seg1Text = textOf(0, t1) || naskah.slice(0, 80);
   const seg2Text = textOf(t1, t2) || naskah.slice(0, 80);
   const seg3Text = textOf(t2, dur) || naskah.slice(-80);
+  const sperma = aboutSperma(naskah, topik);
   log(`[campur] segmen ${d1.toFixed(1)}s vector + ${d2.toFixed(1)}s broll + ${d3.toFixed(1)}s gambar`);
 
   // segmen 2 — B-Roll (YouTube/Pexels, pakai cookies; 0 klip = gagal)
   const keyword = await extractBrollKeyword(naskah, topik, log);
   log(`[broll] keyword: ${keyword}`);
-  const brolls = await fetchBroll(keyword, dir, log, "auto", 1, cookies);
+  const brolls = await fetchBroll(keyword, dir, log, "auto", brollCount, cookies);
   if (!brolls.length) throw new Error("B-Roll tidak ketemu (YouTube + Pexels gagal) — paste cookies YouTube di form, atau isi PEXELS_API_KEY");
+  // jahit klip-klip (masing-masing 10 dtk) jadi satu latar — jangan loop 1 klip
+  // 10 dtk 2,5x buat segmen 25 dtk (kelihatan berulang). Cuma 1 klip → loop seperti dulu.
   const seg1 = path.join(dir, "mix-1.mp4");
-  const r1 = await runCmd(["ffmpeg", "-y", "-hide_banner", "-stream_loop", "-1", "-i", brolls[0],
+  const brollSrc = brolls.length > 1
+    ? (await concatBroll(brolls, path.join(dir, "mix-1-joined.mp4"), log)) || brolls[0]
+    : brolls[0];
+  const loopArgs = brolls.length > 1 ? [] : ["-stream_loop", "-1"];
+  const r1 = await runCmd(["ffmpeg", "-y", "-hide_banner", ...loopArgs, "-i", brollSrc,
     "-t", String(d2), "-vf", "fps=30,scale=540:960:force_original_aspect_ratio=increase,crop=540:960,setsar=1,setpts=PTS-STARTPTS",
     "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", seg1]);
   if (r1.code !== 0) throw new Error("segmen B-Roll gagal: " + tailErr(r1.stderr));
@@ -114,14 +128,14 @@ async function buildCampurBg(
   try {
     const seg0 = path.join(dir, "mix-0.mp4");
     await renderRemotion("OceanVector", {
-      text: shortTitle(seg1Text), hook: showHook ? hookLines(naskah) : [],
+      text: shortTitle(seg1Text, sperma), hook: showHook ? hookLines(naskah) : [],
       frames: Math.max(Math.round(d1 * 30), 30),
       titleFrom: hasIntro ? 90 : undefined, titleUntil: hasIntro ? 210 : 120,
     }, seg0, log);
     const seg1r = path.join(dir, "mix-1r.mp4");
-    await renderRemotion("KontenMix", { text: shortTitle(seg2Text), frames: Math.max(Math.round(d2 * 30), 30), bg: `campur-${jobId}-1.mp4`, titleUntil: 120 }, seg1r, log);
+    await renderRemotion("KontenMix", { text: shortTitle(seg2Text, sperma), frames: Math.max(Math.round(d2 * 30), 30), bg: `campur-${jobId}-1.mp4`, titleUntil: 120 }, seg1r, log);
     const seg2r = path.join(dir, "mix-2r.mp4");
-    await renderRemotion("KontenMix", { text: shortTitle(seg3Text), frames: Math.max(Math.round(d3 * 30), 30), bg: `campur-${jobId}-2.mp4`, titleUntil: 120 }, seg2r, log);
+    await renderRemotion("KontenMix", { text: shortTitle(seg3Text, sperma), frames: Math.max(Math.round(d3 * 30), 30), bg: `campur-${jobId}-2.mp4`, titleUntil: 120 }, seg2r, log);
 
     // jahit ketiga segmen (normalisasi + concat filter, pola concatBroll)
     const joined = await concatBroll([seg0, seg1r, seg2r], path.join(dir, "mix-bg.mp4"), log);
@@ -170,11 +184,12 @@ async function buildStickmanBg(
   const t1 = Math.min(Math.max(words[i1]?.start ?? dur / 3, 1), dur - 2);
   const t2 = Math.min(Math.max(words[i2]?.start ?? (2 * dur) / 3, t1 + 1), dur - 1);
   const segs = [textOf(words, 0, t1) || naskah.slice(0, 80), textOf(words, t1, t2) || naskah.slice(0, 80), textOf(words, t2, dur) || naskah.slice(-80)];
+  const sperma = aboutSperma(naskah);
   const poses = ["panik", "mengapung", "tenang"] as const;
   const steps = segs.map((s, i) => {
     const cls = s.split(/[.!?,;]+/).map((c) => c.trim()).filter(Boolean);
     return {
-      title: shortTitle(s),
+      title: shortTitle(s, sperma),
       sub: cls[1] ? clipWords(cls[1], 8) : "",
       labels: cls.slice(2, 4).map((c) => clipWords(c, 5)).filter(Boolean),
       pose: poses[i],
@@ -183,7 +198,7 @@ async function buildStickmanBg(
   log(`[stickman] 3 langkah + recap, ${dur.toFixed(1)}s`);
   const out = path.join(dir, "stickman-bg.mp4");
   await renderRemotion("StickmanHowTo", {
-    title: showHook ? hookLines(naskah).join(" ") || shortTitle(segs[0]) : shortTitle(segs[0]),
+    title: showHook ? hookLines(naskah).join(" ") || shortTitle(segs[0], sperma) : shortTitle(segs[0], sperma),
     sub: segs[0].split(/[.!?,;]+/).map((c) => c.trim()).filter(Boolean)[1] || "",
     steps,
     frames: Math.max(Math.round(dur * 30), 30),
@@ -236,6 +251,7 @@ async function buildStoryBg(
   const t2 = Math.min(Math.max(words[i2]?.start ?? dur / 2, t1 + 1), dur - 2);
   const t3 = Math.min(Math.max(words[i3]?.start ?? (3 * dur) / 4, t2 + 1), dur - 1);
   const texts = naskahTextsForBeats(naskah, words, [i1, i2, i3]);
+  const sperma = aboutSperma(naskah, topik);
   let prevPose = "";
   const beats = texts.map((s) => {
     const cls = s.split(/[.!?,;]+/).map((c) => c.trim()).filter(Boolean);
@@ -244,7 +260,7 @@ async function buildStoryBg(
     if (pose === prevPose && pose !== "panik") pose = pose === "mengapung" ? "tenang" : "mengapung";
     prevPose = pose;
     return {
-      title: shortTitle(s),
+      title: shortTitle(s, sperma),
       sub: cls[1] ? clipWords(cls[1], 8) : "",
       pose,
     };
@@ -380,7 +396,7 @@ export async function run(ctx: ToolCtx): Promise<void> {
   let bgIsVideo = false;
   const bgMode = inputs.bg || "ai";
   if (bgMode === "campur") {
-    bgFile = await buildCampurBg(dir, naskah, inputs.topik || "", words, dur, inputs.cookies, log, introMode !== "tidak", introIssei);
+    bgFile = await buildCampurBg(dir, naskah, inputs.topik || "", words, dur, inputs.cookies, log, introMode !== "tidak", introIssei, Math.round(num(inputs.broll_count, 3, 1, 20)));
     bgIsVideo = true;
   } else if (bgMode === "stickman") {
     bgFile = await buildStickmanBg(dir, naskah, words, dur, log, introIssei);
@@ -444,9 +460,11 @@ export async function run(ctx: ToolCtx): Promise<void> {
       const r = await runCmd(["ffmpeg", "-y", "-hide_banner", ...bgIn, "-i", cutout,
         "-t", String(dur),
         // cutout kecil (~57% lebar) di tengah bawah, di atas ombak — judul hook
-        // 0–3 dtk (tengah frame) tidak ketutup; --tight bikin H-h menempelkan
-        // subjeknya, bukan canvas transparan.
-        "-filter_complex", `[1:v]scale=310:-1[cut];[0:v]${baseVf}[base];[base][cut]overlay=(W-w)/2:H-h:enable='between(t,0,3)'[v]`,
+        // 0–3 dtk (tengah frame, y≈450–616) tidak ketutup; --tight bikin H-h menempelkan
+        // subjeknya, bukan canvas transparan. Tinggi dibatasi 340px: pose vertikal
+        // (mis. paus menyelam, 281×536) kalau cuma dibatasi lebar jadi ~591px
+        // dan menutupi hook — itu yang luput dari fix e982fc6.
+        "-filter_complex", `[1:v]scale=310:340:force_original_aspect_ratio=decrease:force_divisible_by=2[cut];[0:v]${baseVf}[base];[base][cut]overlay=(W-w)/2:H-h:enable='between(t,0,3)'[v]`,
         "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", introBg]);
       if (r.code === 0) { bgFile = introBg; bgIsVideo = true; log("[intro] cutout ditempel di latar 0–3 detik"); }
       else log("[intro] cutout gagal ditempel — lanjut tanpa cutout");
@@ -492,7 +510,7 @@ export async function run(ctx: ToolCtx): Promise<void> {
     else log(`[sfx] ${s.file} tidak ketemu — dilewati`);
   }
   // ass pakai whisper word times relatif audio → langsung
-  let ass = buildAss(words, { presetId, clipStart: 0, clipEnd: dur });
+  let ass = buildAss(words, { presetId, clipStart: 0, clipEnd: dur, fixSperma: aboutSperma(naskah, inputs.topik || "") });
   // intro: "issei" (alias lama "catatan-remy") = hook BESAR 3 detik pertama di
   // tengah + logo; "kata" = kata hook muncul satu-satu di tengah, tanpa logo.
   // campur + Issei: hook sudah tampil di scene vector segmen 1 (OceanVector),

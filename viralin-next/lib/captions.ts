@@ -132,6 +132,8 @@ export function buildAss(
     presetId?: string; clipStart?: number; clipEnd?: number; positionY?: number;
     /** override opsional (additive — default tetap perilaku preset lama) */
     maxWords?: number; highlightColor?: string; fontSize?: number;
+    /** perbaiki "perma" → "sperma" (Whisper salah dengar) — hanya kalau job memang tentang sperma */
+    fixSperma?: boolean;
   } = {}
 ): string {
   const preset = PRESETS[opts.presetId || DEFAULT_PRESET] || PRESETS[DEFAULT_PRESET];
@@ -145,14 +147,19 @@ export function buildAss(
   const inWindow = words
     .filter((w) => w.end > c0 + 0.01 && w.start < c1 && w.word?.trim())
     .sort((a, b) => a.start - b.start)
-    .map((w) => ({
-      ...w,
+    .map((w) => {
       // Whisper sering salah dengar nama brand ("Remi") — normalisasi ke "Remy".
-      word: w.word.replace(/\bremi\b/gi, "Remy"),
-      // geser ke timeline klip (relatif 0)
-      start: Math.max(0, w.start - c0),
-      end: Math.max(0.08, Math.min(w.end - c0, c1 - c0)),
-    }))
+      let word = w.word.replace(/\bremi\b/gi, "Remy");
+      // "sperma" sering jadi "perma" — perbaiki hanya kalau job memang tentang sperma.
+      if (opts.fixSperma) word = word.replace(/\bperma\b/gi, "sperma");
+      return {
+        ...w,
+        word,
+        // geser ke timeline klip (relatif 0)
+        start: Math.max(0, w.start - c0),
+        end: Math.max(0.08, Math.min(w.end - c0, c1 - c0)),
+      };
+    })
     .filter((w) => w.end > w.start);
 
   const header = [

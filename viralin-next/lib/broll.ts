@@ -28,12 +28,20 @@ export function brollCacheFile(keyword: string, source: BrollSource): string {
   return path.join(process.cwd(), "data", "broll", `broll_${brollCacheKey(keyword, source)}.mp4`);
 }
 
+/** Video YouTube yang diketahui animasi/kartun (bukan footage asli) — jangan dipakai buat B-Roll. */
+const BROLL_BLOCKED_IDS = new Set([
+  "CzVCh4nkMpw", // "Why Sperm Whales Get Deadlier..." — animasi (kaki katak oranye), bukan footage asli
+]);
+
 /** Ambil URL video dari hasil yt-dlp --dump-single-json (ytsearch). */
 export function pickSearchVideoUrls(data: { entries?: Array<{ id?: string }> }, max = 3): string[] {
   const out: string[] = [];
   for (const e of data?.entries || []) {
     const id = String(e?.id || "");
-    if (/^[A-Za-z0-9_-]{11}$/.test(id)) out.push(`https://www.youtube.com/watch?v=${id}`);
+    if (/^[A-Za-z0-9_-]{11}$/.test(id)) {
+      if (BROLL_BLOCKED_IDS.has(id)) continue; // animasi/kartun, bukan footage asli
+      out.push(`https://www.youtube.com/watch?v=${id}`);
+    }
     if (out.length >= max) break;
   }
   return out;
