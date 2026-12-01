@@ -133,6 +133,27 @@ async function buildCampurBg(
   }
 }
 
+// batas segmen di kata terdekat waktu t (kata pertama yang mulai >= t).
+function wordIdxAt(words: Word[], t: number): number {
+  const i = words.findIndex((w) => w.start >= t);
+  return i < 0 ? words.length : i;
+}
+
+// jepit batas ke akhir kalimat terdekat setelah indeks i — judul segmen
+// jadi awal kalimat, bukan potongan tengah kalimat.
+function snapToSentence(words: Word[], i: number): number {
+  for (let j = i; j < Math.min(i + 40, words.length - 1); j++) {
+    if (/[.!?]$/.test(words[j].word)) return j + 1;
+  }
+  return i;
+}
+
+function textOf(words: Word[], from: number, to: number): string {
+  return words.filter((w) => w.start >= from && w.start < to).map((w) => w.word).join(" ").trim();
+}
+
+const clipWords = (c: string, n: number) => c.split(/\s+/).slice(0, n).join(" ");
+
 /** Mode "stickman": narasi dibagi 3 langkah (batas kata, pola yang sama
  *  dengan buildCampurBg) — tiap langkah jadi satu scene vector flat gaya
  *  referensi how-to stickman (Remotion StickmanHowTo: judul + titik
@@ -142,27 +163,14 @@ async function buildStickmanBg(
   dir: string, naskah: string, words: Word[], dur: number,
   log: (l: string) => void, showHook = false
 ): Promise<string> {
-  const idxAt = (t: number) => {
-    const i = words.findIndex((w) => w.start >= t);
-    return i < 0 ? words.length : i;
-  };
   // batas langkah dijepit ke akhir kalimat terdekat setelah dur/3 — judul
   // langkah (shortTitle) jadi awal kalimat, bukan potongan tengah kalimat.
-  const snapToSentence = (i: number) => {
-    for (let j = i; j < Math.min(i + 40, words.length - 1); j++) {
-      if (/[.!?]$/.test(words[j].word)) return j + 1;
-    }
-    return i;
-  };
-  const i1 = snapToSentence(idxAt(dur / 3));
-  const i2 = snapToSentence(idxAt((2 * dur) / 3));
+  const i1 = snapToSentence(words, wordIdxAt(words, dur / 3));
+  const i2 = snapToSentence(words, wordIdxAt(words, (2 * dur) / 3));
   const t1 = Math.min(Math.max(words[i1]?.start ?? dur / 3, 1), dur - 2);
   const t2 = Math.min(Math.max(words[i2]?.start ?? (2 * dur) / 3, t1 + 1), dur - 1);
-  const textOf = (from: number, to: number) =>
-    words.filter((w) => w.start >= from && w.start < to).map((w) => w.word).join(" ").trim();
-  const segs = [textOf(0, t1) || naskah.slice(0, 80), textOf(t1, t2) || naskah.slice(0, 80), textOf(t2, dur) || naskah.slice(-80)];
+  const segs = [textOf(words, 0, t1) || naskah.slice(0, 80), textOf(words, t1, t2) || naskah.slice(0, 80), textOf(words, t2, dur) || naskah.slice(-80)];
   const poses = ["panik", "mengapung", "tenang"] as const;
-  const clipWords = (c: string, n: number) => c.split(/\s+/).slice(0, n).join(" ");
   const steps = segs.map((s, i) => {
     const cls = s.split(/[.!?,;]+/).map((c) => c.trim()).filter(Boolean);
     return {
@@ -178,6 +186,55 @@ async function buildStickmanBg(
     title: showHook ? hookLines(naskah).join(" ") || shortTitle(segs[0]) : shortTitle(segs[0]),
     sub: segs[0].split(/[.!?,;]+/).map((c) => c.trim()).filter(Boolean)[1] || "",
     steps,
+    frames: Math.max(Math.round(dur * 30), 30),
+  }, out, log);
+  return out;
+}
+
+// shortcut: pose beat ditebak dari kata kunci — heuristik kasar, upgrade ke
+// pemilih pose LLM kalau beat sering salah pose.
+function poseForBeat(text: string): "panik" | "mengapung" | "tenang" {
+  if (/panik|takut|bahaya|jatuh|tenggelam|menyelam|gelap|punah|mati|menyerang/i.test(text)) return "panik";
+  if (/mengapung|terapung|air|laut|renang|ombak|berenang|selam/i.test(text)) return "mengapung";
+  return "tenang";
+}
+
+/** Mode "stickman-story": narasi dibagi 4 beat cerita (batas kalimat,
+ *  pola yang sama dengan buildStickmanBg) — tiap beat jadi satu scene
+ *  vector flat (Remotion StickmanStory: judul + titik progress + 1
+ *  stickman yang memerankan beat lewat pose + garis air). Murni narasi:
+ *  tanpa dialog, tanpa tokoh kedua, tanpa bubble. Tanpa B-Roll / gambar
+ *  AI; gagal render → job gagal. */
+async function buildStoryBg(
+  dir: string, naskah: string, words: Word[], dur: number,
+  log: (l: string) => void, showHook = false
+): Promise<string> {
+  const i1 = snapToSentence(words, wordIdxAt(words, dur / 4));
+  const i2 = snapToSentence(words, wordIdxAt(words, dur / 2));
+  const i3 = snapToSentence(words, wordIdxAt(words, (3 * dur) / 4));
+  const t1 = Math.min(Math.max(words[i1]?.start ?? dur / 4, 1), dur - 3);
+  const t2 = Math.min(Math.max(words[i2]?.start ?? dur / 2, t1 + 1), dur - 2);
+  const t3 = Math.min(Math.max(words[i3]?.start ?? (3 * dur) / 4, t2 + 1), dur - 1);
+  const texts = [
+    textOf(words, 0, t1) || naskah.slice(0, 80),
+    textOf(words, t1, t2) || naskah.slice(0, 80),
+    textOf(words, t2, t3) || naskah.slice(0, 80),
+    textOf(words, t3, dur) || naskah.slice(-80),
+  ];
+  const beats = texts.map((s) => {
+    const cls = s.split(/[.!?,;]+/).map((c) => c.trim()).filter(Boolean);
+    return {
+      title: shortTitle(s),
+      sub: cls[1] ? clipWords(cls[1], 8) : "",
+      pose: poseForBeat(s),
+    };
+  });
+  log(`[story] 4 beat narasi, ${dur.toFixed(1)}s`);
+  const out = path.join(dir, "story-bg.mp4");
+  await renderRemotion("StickmanStory", {
+    title: showHook ? hookLines(naskah).join(" ") || shortTitle(texts[0]) : shortTitle(texts[0]),
+    sub: texts[0].split(/[.!?,;]+/).map((c) => c.trim()).filter(Boolean)[1] || "",
+    beats,
     frames: Math.max(Math.round(dur * 30), 30),
   }, out, log);
   return out;
@@ -235,6 +292,9 @@ export async function run(ctx: ToolCtx): Promise<void> {
     bgIsVideo = true;
   } else if (bgMode === "stickman") {
     bgFile = await buildStickmanBg(dir, naskah, words, dur, log, introIssei);
+    bgIsVideo = true;
+  } else if (bgMode === "stickman-story") {
+    bgFile = await buildStoryBg(dir, naskah, words, dur, log, introIssei);
     bgIsVideo = true;
   } else if (bgMode === "ai") {
     bgFile = path.join(dir, "bg.png");
@@ -326,13 +386,11 @@ export async function run(ctx: ToolCtx): Promise<void> {
   }
   // SFX bundel (CC0, aset repo): whoosh di hook awal, pop di pindah segmen
   // (campur saja), chime di CTA akhir. File hilang → SFX itu dilewati.
+  // pop di pindah segmen/beat (campur + stickman 3, story 4)
+  const beatCount = bgMode === "stickman-story" ? 4 : 3;
   const sfxDefs: { file: string; at: number; vol: number }[] = [
     { file: "sfx-whoosh.mp3", at: 0.1, vol: 0.5 },
-    // pop di pindah langkah (stickman juga 3 langkah, batas di dur/3)
-    ...((bgMode === "campur" || bgMode === "stickman") ? [
-      { file: "sfx-pop.mp3", at: dur / 3, vol: 0.5 },
-      { file: "sfx-pop.mp3", at: (2 * dur) / 3, vol: 0.5 },
-    ] : []),
+    ...((bgMode === "campur" || bgMode === "stickman" || bgMode === "stickman-story") ? Array.from({ length: beatCount - 1 }, (_, k) => ({ file: "sfx-pop.mp3", at: (dur * (k + 1)) / beatCount, vol: 0.5 })) : []),
     { file: "sfx-chime.mp3", at: Math.max(dur - 4, 0.5), vol: 0.5 },
   ];
   const sfxFiles: { file: string; at: number; vol: number }[] = [];
@@ -346,9 +404,9 @@ export async function run(ctx: ToolCtx): Promise<void> {
   // intro: "issei" (alias lama "catatan-remy") = hook BESAR 3 detik pertama di
   // tengah + logo; "kata" = kata hook muncul satu-satu di tengah, tanpa logo.
   // campur + Issei: hook sudah tampil di scene vector segmen 1 (OceanVector),
-  // ASS hook di sini akan dobel — lewati. stickman sama: hook jadi judul
-  // scene pertama di StickmanHowTo.
-  if (introIssei && bgMode !== "campur" && bgMode !== "stickman") {
+  // ASS hook di sini akan dobel — lewati. stickman/story sama: hook jadi judul
+  // scene pertama di StickmanHowTo/StickmanStory.
+  if (introIssei && bgMode !== "campur" && bgMode !== "stickman" && bgMode !== "stickman-story") {
     const hook = hookLines(naskah);
     if (hook.length) {
       const body = hook.map((l, i) => (i === hook.length - 1 && hook.length > 1 ? `{\\c&H00D4FF&}${l}` : l)).join("\\N");

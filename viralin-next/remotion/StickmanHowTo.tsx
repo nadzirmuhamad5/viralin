@@ -8,20 +8,20 @@
 import React from "react";
 import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
 
-const NAVY = "#0A1A30";
-const PANEL = "#12263F";
-const WHITE = "#FFFFFF";
-const GRAY = "#8FA3B8";
-const ORANGE = "#F5A623";
+export const NAVY = "#0A1A30";
+export const PANEL = "#12263F";
+export const WHITE = "#FFFFFF";
+export const GRAY = "#8FA3B8";
+export const ORANGE = "#F5A623";
 const DOT_OFF = "#33455C";
-const PILL_BLUE = "#1D5C8A";
+export const PILL_BLUE = "#1D5C8A";
 const PILL_RED = "#D64545";
 const WATER = "#7FD4F7";
 const SKIN = "#EBC9A0";
 const SHIRT = "#E8893A";
 const SHORTS = "#1E3A5F";
 const HAIR = "#2E2620";
-const FONT = '"Montserrat XB", "Montserrat ExtraBold", sans-serif';
+export const FONT = '"Montserrat XB", "Montserrat ExtraBold", sans-serif';
 
 export type StickmanPose = "panik" | "mengapung" | "tenang";
 export type StickmanStep = {
@@ -46,7 +46,7 @@ export type StickmanHowToProps = {
 const WAVE_LINE =
   "M0 12 Q22 2 45 12 T90 12 T135 12 T180 12 T225 12 T270 12 T315 12 T360 12 T405 12 T450 12 T495 12 T540 12 T585 12 T630 12";
 
-const WaterLine: React.FC<{ top: number; cycleSec: number; opacity: number }> = ({ top, cycleSec, opacity }) => {
+export const WaterLine: React.FC<{ top: number; cycleSec: number; opacity: number }> = ({ top, cycleSec, opacity }) => {
   const frame = useCurrentFrame();
   const offset = (frame * (90 / (cycleSec * 30))) % 90;
   return (
@@ -60,7 +60,7 @@ const WaterLine: React.FC<{ top: number; cycleSec: number; opacity: number }> = 
 
 // stickman dari bentuk dasar (SVG): kepala + badan + lengan + kaki jointed.
 // "mengapung" = figur yang sama diputar 90° (bintang laut di atas air).
-const Stickman: React.FC<{ pose: StickmanPose; top: number; width: number; height: number }> = ({ pose, top, width, height }) => {
+export const Stickman: React.FC<{ pose: StickmanPose; top: number; width: number; height: number }> = ({ pose, top, width, height }) => {
   const frame = useCurrentFrame();
   const bob = Math.sin(frame / (pose === "mengapung" ? 24 : 18)) * 3;
   const arms: Record<StickmanPose, [number, number, number, number]> = {
@@ -99,7 +99,7 @@ const Stickman: React.FC<{ pose: StickmanPose; top: number; width: number; heigh
   );
 };
 
-const Dots: React.FC<{ count: number; active: number }> = ({ count, active }) => (
+export const Dots: React.FC<{ count: number; active: number }> = ({ count, active }) => (
   <div style={{ display: "flex", gap: 14, justifyContent: "center" }}>
     {Array.from({ length: count }, (_, i) => (
       <div key={i} style={{ width: 12, height: 12, borderRadius: "50%", background: i === active ? ORANGE : DOT_OFF }} />
