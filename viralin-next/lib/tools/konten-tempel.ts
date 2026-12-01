@@ -304,6 +304,7 @@ async function buildStoryBg(
         titleFrom: k === 0 && showHook ? 90 : 0,
         dotCount: 4,
         dotActive: k,
+        showStickman: k === 0 || k === 3,
       }, seg, log);
       segs.push(seg);
     }

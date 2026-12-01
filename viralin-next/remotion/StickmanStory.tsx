@@ -32,13 +32,15 @@ export type StickmanStoryProps = {
   /** Jumlah dot progress + dot aktif (render per-beat: total 4, aktif = indeks beat). */
   dotCount?: number;
   dotActive?: number;
+  /** Tampilkan stickman + garis air. Beat B-Roll/gambar (2-3) false — footage tampil full-screen tanpa stickman menutupi hewan. */
+  showStickman?: boolean;
 };
 
 const TINT = "#0D2038"; // variasi latar beat ganjil
 
 const FALLBACK_BEAT: StoryBeat = { title: "CERITA", sub: "", pose: "tenang" };
 
-export const StickmanStory: React.FC<StickmanStoryProps> = ({ title, sub, beats, bg, titleFrom, dotCount, dotActive }) => {
+export const StickmanStory: React.FC<StickmanStoryProps> = ({ title, sub, beats, bg, titleFrom, dotCount, dotActive, showStickman }) => {
   const frame = useCurrentFrame();
   const { durationInFrames } = useVideoConfig();
   const n = Math.max(beats.length, 1);
@@ -65,13 +67,17 @@ export const StickmanStory: React.FC<StickmanStoryProps> = ({ title, sub, beats,
           {(scene === 0 ? sub : beat.sub) && <div style={{ fontFamily: FONT, fontWeight: 600, fontSize: 21, lineHeight: 1.3, color: GRAY, textAlign: "center" }}>{scene === 0 ? sub : beat.sub}</div>}
           <Dots count={dotCount ?? n} active={dotActive ?? scene} />
         </div>
-        {beat.pose === "mengapung" ? (
-          <Stickman pose="mengapung" top={470} width={260} height={200} />
-        ) : (
-          <Stickman pose={beat.pose} top={380} width={200} height={260} />
-        )}
-        <WaterLine top={waterY} cycleSec={14} opacity={0.9} />
-        <WaterLine top={waterY + 10} cycleSec={22} opacity={0.45} />
+        {showStickman !== false ? (
+          <>
+            {beat.pose === "mengapung" ? (
+              <Stickman pose="mengapung" top={470} width={260} height={200} />
+            ) : (
+              <Stickman pose={beat.pose} top={380} width={200} height={260} />
+            )}
+            <WaterLine top={waterY} cycleSec={14} opacity={0.9} />
+            <WaterLine top={waterY + 10} cycleSec={22} opacity={0.45} />
+          </>
+        ) : null}
       </div>
     </AbsoluteFill>
   );
