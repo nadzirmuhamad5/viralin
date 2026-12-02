@@ -31,6 +31,9 @@ export function brollCacheFile(keyword: string, source: BrollSource): string {
 /** Video YouTube yang diketahui animasi/kartun (bukan footage asli) — jangan dipakai buat B-Roll. */
 const BROLL_BLOCKED_IDS = new Set([
   "CzVCh4nkMpw", // "Why Sperm Whales Get Deadlier..." — animasi (kaki katak oranye), bukan footage asli
+  "W3znyBo8df4", // "Nothing About the Sperm Whale's 230dB Click..." — teks Inggris terbakar "A VAST EXPANSE THAT IS LARGELY UNCHARTED AND MISUNDERSTOOD" (v2 broll-0, job f2670dcb)
+  "Gg3UcmFSpME", // "why sperm whales get deadlier the deeper you go | Squidium" — adegan artik + teks "WINTER 1924", bukan paus
+  "PsEZl1iV1h8", // "Nothing About Sperm Whales Is Normal... | Mr. Science" — gelap/kosong 5-15 dtk
 ]);
 
 /** Ambil URL video dari hasil yt-dlp --dump-single-json (ytsearch). */
@@ -152,6 +155,15 @@ async function fetchBrollPexels(keyword: string, outBase: string, log: Log, coun
   }
 }
 
+/** Kata Indonesia yang menandakan LLM mengembalikan balasan percakapan, bukan keyword Inggris. */
+const ID_STOPWORDS = new Set(["ini", "itu", "yang", "sama", "kayak", "tadi", "naskah", "adalah", "dan", "untuk", "dengan", "saya", "kamu", "apa", "jika", "kalau", "sudah", "tidak", "bukan", "juga", "di", "ke", "dari"]);
+
+/** Keyword B-Roll yang sah: 3-8 kata Inggris (huruf a-z saja), tanpa kata percakapan Indonesia. */
+function isValidBrollKeyword(kw: string): boolean {
+  if (!/^[a-z]+( [a-z]+){2,7}$/.test(kw)) return false;
+  return !kw.split(" ").some((w) => ID_STOPWORDS.has(w));
+}
+
 /** Ekstrak 1 keyword visual (Inggris) dari naskah via LLM; gagal → topik, lalu keyword laut generik.
  *  Fallback JANGAN pakai potongan naskah: kalimat Indonesia bikin YouTube mengembalikan video
  *  talking-head/infografik (ada teks bakar + latar gelap), bukan footage. Musang kadang 502/hang,
@@ -159,14 +171,14 @@ async function fetchBrollPexels(keyword: string, outBase: string, log: Log, coun
 export async function extractBrollKeyword(naskah: string, topik: string, log: Log): Promise<string> {
   const prompt = "Kamu spesialis keyword B-Roll untuk video faceless. Balas HANYA 1 keyword pencarian YouTube (bahasa Inggris, 3-8 kata, maks 60 karakter) yang paling cocok sebagai footage latar untuk naskah ini. Fokus ke objek/tempat/fenomena visual yang konkret, bukan orang/wajah. Tanpa penjelasan, tanpa tanda kutip.";
   for (let attempt = 0; attempt < 2; attempt++) {
+    let kw = "";
     try {
       const raw = await zaiChat(prompt, `Naskah: ${naskah.slice(0, 600)}`, log);
-      const kw = raw.replace(/["'`\n\r]/g, " ").trim().replace(/\s+/g, " ").slice(0, 60);
-      if (kw.split(" ").length >= 2) return kw;
-    } catch {
-      if (attempt === 0) { log("[broll] keyword LLM gagal — coba sekali lagi…"); continue; }
-    }
-    break;
+      kw = raw.replace(/["'`\n\r]/g, " ").trim().replace(/\s+/g, " ").toLowerCase().slice(0, 60);
+    } catch { /* gagal → coba lagi di bawah */ }
+    // tolak balasan percakapan / bukan keyword Inggris 3-8 kata (v3: LLM Musang ngembalikan kalimat Indonesia)
+    if (isValidBrollKeyword(kw)) return kw;
+    log(`[broll] keyword LLM tidak valid (${kw.slice(0, 40) || "kosong"}) — coba sekali lagi…`);
   }
   const fb = (topik || "").replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/).slice(0, 6).join(" ");
   return fb || "underwater ocean wildlife footage";
