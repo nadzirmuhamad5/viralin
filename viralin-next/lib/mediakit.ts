@@ -165,7 +165,7 @@ export async function transcribe(
   log(`[whisper] memuat model ${WHISPER_MODEL} & transkripsi…`);
   const r = await run([
     PY, worker, wav, "--model", WHISPER_MODEL, "--language", WHISPER_LANG, "--threads", "2",
-  ], { env: ENV, timeout: 900_000 });
+  ], { env: ENV, timeout: 3_600_000 }); // 1 jam — podcast panjang butuh >15 mnt
   if (r.code !== 0) throw new Error("whisper gagal: " + tailErr(r.stderr));
   const info = JSON.parse(r.stdout) as WhisperInfo;
   logTranscribeInfo(log, info);

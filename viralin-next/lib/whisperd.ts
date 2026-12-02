@@ -17,7 +17,7 @@ export type WhisperInfo = { language: string; duration: number; segments: Whispe
 
 const WORKER = path.join(process.cwd(), "worker", "whisper_server.py");
 const BOOT_TIMEOUT_MS = 120_000;
-const REQ_TIMEOUT_MS = 900_000;
+const REQ_TIMEOUT_MS = 3_600_000; // 1 jam — podcast panjang butuh >15 mnt
 const IDLE_EXIT_S = Math.ceil(Number(process.env.VL_WHISPERD_IDLE_MS || 600_000) / 1000);
 
 let child: ChildProcess | null = null;
