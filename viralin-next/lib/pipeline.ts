@@ -350,7 +350,8 @@ export function clipSettings(inputs?: Record<string, string>): ClipSettings {
   const maxDur = Math.max(minDur, num(inputs?.max_dur, 45, 15, 300));
   return {
     minScore: num(inputs?.min_score, 7, 1, 10),
-    maxClips: Math.round(num(inputs?.max_clips, 6, 1, 10)),
+    // tanpa batas atas: semua momen skor >= minScore diambil (dulu di-cap 10)
+    maxClips: Math.max(1, Math.round(Number(inputs?.max_clips) || 6)),
     minDur,
     maxDur,
   };
