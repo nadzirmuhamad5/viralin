@@ -459,12 +459,12 @@ export async function run(ctx: ToolCtx): Promise<void> {
         : "scale=540:960,setsar=1,setpts=PTS-STARTPTS";
       const r = await runCmd(["ffmpeg", "-y", "-hide_banner", ...bgIn, "-i", cutout,
         "-t", String(dur),
-        // cutout kecil (~57% lebar) di tengah bawah, di atas ombak — judul hook
+        // cutout 400x400 (~74% lebar) di tengah bawah, di atas ombak — judul hook
         // 0–3 dtk (tengah frame, y≈450–616) tidak ketutup; --tight bikin H-h menempelkan
-        // subjeknya, bukan canvas transparan. Tinggi dibatasi 340px: pose vertikal
-        // (mis. paus menyelam, 281×536) kalau cuma dibatasi lebar jadi ~591px
+        // subjeknya, bukan canvas transparan. Tinggi dibatasi 400px: pose vertikal
+        // (mis. paus menyelam, 281×536) kalau cuma dibatasi lebar jadi ~763px
         // dan menutupi hook — itu yang luput dari fix e982fc6.
-        "-filter_complex", `[1:v]scale=310:340:force_original_aspect_ratio=decrease:force_divisible_by=2[cut];[0:v]${baseVf}[base];[base][cut]overlay=(W-w)/2:H-h:enable='between(t,0,3)'[v]`,
+        "-filter_complex", `[1:v]scale=400:400:force_original_aspect_ratio=decrease:force_divisible_by=2[cut];[0:v]${baseVf}[base];[base][cut]overlay=(W-w)/2:H-h:enable='between(t,0,3)'[v]`,
         "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", introBg]);
       if (r.code === 0) { bgFile = introBg; bgIsVideo = true; log("[intro] cutout ditempel di latar 0–3 detik"); }
       else log("[intro] cutout gagal ditempel — lanjut tanpa cutout");

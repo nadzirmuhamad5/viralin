@@ -109,7 +109,7 @@ export const OceanVector: React.FC<OceanVectorProps> = ({ text, hook, titleFrom,
       {hook.length > 0 && frame < 90 && (
         <div style={{ position: "absolute", left: 0, right: 0, top: 450, padding: "0 30px", opacity: hookOpacity }}>
           {hook.map((l, i) => (
-            <div key={i} style={{ ...serif, fontSize: 48, lineHeight: 1.15, letterSpacing: "0.06em" }}>{l}</div>
+            <div key={i} style={{ ...serif, fontSize: 36, lineHeight: 1.15, letterSpacing: "0.06em" }}>{l}</div>
           ))}
         </div>
       )}
