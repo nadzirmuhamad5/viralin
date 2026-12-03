@@ -647,6 +647,55 @@ function wordsFromSegs(segs: Seg[]): Word[] {
   return out;
 }
 
+/** Hybrid VTT: Whisper hanya di klip terpilih (bukan full video) untuk
+ *  word timestamp asli. Audio diunduh sekali, dipotong per klip, lalu
+ *  ditranskrip — total audio cuma ~2-3 menit, jauh lebih cepat dari
+ *  transkrip full 48 menit. Gagal → kembalikan [] (fallback sintesis). */
+async function whisperWordsForClips(
+  url: string, dir: string, proposals: Proposal[],
+  cookies: string | undefined, log: (l: string) => void
+): Promise<Word[]> {
+  try {
+    const client = await ytdlpFetch(
+      [
+        "--no-cache-dir", "--no-warnings", "--newline",
+        "-f", "bestaudio[ext=m4a]/bestaudio/best",
+        "-o", path.join(dir, "audio.%(ext)s"),
+      ],
+      url, cookies, log
+    );
+    void client;
+    let src = "";
+    for (const f of await fs.readdir(dir)) {
+      if (f.startsWith("audio.")) src = path.join(dir, f);
+    }
+    if (!src) return [];
+    const wav = path.join(dir, "audio.wav");
+    const ax = await run(["ffmpeg", "-y", "-i", src, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav]);
+    if (ax.code !== 0) return [];
+    const out: Word[] = [];
+    for (let i = 0; i < proposals.length; i++) {
+      const p = proposals[i];
+      const clipWav = path.join(dir, `clip-${i}.wav`);
+      const tr = await run(["ffmpeg", "-y", "-ss", String(p.start), "-t", String(p.end - p.start), "-i", wav, "-c:a", "pcm_s16le", clipWav]);
+      if (tr.code !== 0) continue;
+      try {
+        const info = await transcribe(clipWav, dir, log);
+        for (const w of allWords(info.segments)) {
+          out.push({ word: w.word, start: p.start + w.start, end: p.start + w.end });
+        }
+      } catch {
+        // klip ini gagal — lanjut ke klip berikut (fallback sintesis)
+      } finally {
+        await fs.rm(clipWav, { force: true });
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 /** Face-track ala ClipFlow (worker YuNet + TrackerMIL -> trajektori JSON):
  *  {trajFile, x0} atau null kalau gagal / tidak ada wajah (pemanggil pakai
  *  center crop). Trajektori dipakai MoviePy buat crop per-frame (smooth). */
@@ -843,9 +892,16 @@ export async function runJob(job: Job): Promise<void> {
     }
     let words = allWords(segs);
     if (!words.length) {
-      // VTT tanpa word timestamp — sintesis dari segmen supaya caption tetap ada
-      words = wordsFromSegs(segs);
-      if (words.length) pushLog(job, "[caption] tanpa word timestamp — sintesis dari segmen (timing per kata perkiraan)", true);
+      // VTT: Whisper hanya di klip terpilih (hybrid) — word timestamp asli.
+      // Gagal → sintesis dari segmen (perilaku lama).
+      if (useVtt) {
+        words = await whisperWordsForClips(job.url, dir, proposals, job.inputs?.cookies, (l) => pushLog(job, l));
+        if (words.length) pushLog(job, "[caption] word timestamp Whisper asli dari klip terpilih (hybrid VTT)", true);
+      }
+      if (!words.length) {
+        words = wordsFromSegs(segs);
+        if (words.length) pushLog(job, "[caption] tanpa word timestamp — sintesis dari segmen (timing per kata perkiraan)", true);
+      }
     }
     const clips: Clip[] = [];
     for (let i = 0; i < proposals.length; i++) {
