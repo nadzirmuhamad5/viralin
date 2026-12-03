@@ -300,7 +300,7 @@ async function makeClipIntro(opts: {
     const fr = await run(["ffmpeg", "-y", "-v", "error", "-ss", String(mid), "-i", segSrc, "-frames:v", "1", "-vf", "scale=720:-1", frame], { timeout: 60_000 });
     if (fr.code !== 0) return null;
     const worker = path.join(process.cwd(), "worker", "intro_cutout.py");
-    const cr = await run([PY, worker, "--in", frame, "--out", cutout], { env: ENV, timeout: 180_000 });
+    const cr = await run([PY, worker, "--in", frame, "--out", cutout, "--tight"], { env: ENV, timeout: 180_000 });
     const hasPerson = cr.code === 0;
     if (!hasPerson) log("[intro] tidak ada orang di frame — intro teks saja");
     let hasAudio = false;
@@ -308,7 +308,13 @@ async function makeClipIntro(opts: {
       await ttsSynth(hook.sentence, "id-ID-ArdiNeural", ttsMp3, "+0%", log);
       hasAudio = true;
     } catch (e) {
-      log(`[intro] TTS gagal — intro tanpa suara (${String((e as Error)?.message || e).slice(0, 80)})`);
+      log(`[intro] TTS gagal, coba lagi sekali (${String((e as Error)?.message || e).slice(0, 80)})`);
+      try {
+        await ttsSynth(hook.sentence, "id-ID-ArdiNeural", ttsMp3, "+0%", log);
+        hasAudio = true;
+      } catch (e2) {
+        log(`[intro] TTS gagal — intro tanpa suara (${String((e2 as Error)?.message || e2).slice(0, 80)})`);
+      }
     }
     await fs.writeFile(assPath, introAss(hook.lines));
     const filt = hasPerson
