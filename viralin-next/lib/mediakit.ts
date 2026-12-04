@@ -288,6 +288,7 @@ export function resolvePiperVoice(): string | null {
 
 /** Sintesis TTS → file audio. Default edge-tts (online); engine "piper" pakai
  *  voice lokal offline — kalau tidak ada voice, fallback ke edge-tts.
+ *  Edge-tts gagal → coba Piper sekali (kalau ada voice lokal), baru throw.
  *  Piper mengabaikan rate/pitch (prosody edge-tts). */
 export async function ttsSynth(
   text: string,
@@ -317,11 +318,21 @@ export async function ttsSynth(
   }
   const worker = path.join(process.cwd(), "worker", "tts.py");
   log(`[tts] ${voice} · ${text.length} karakter…`);
-  const r = await run([PY, worker, "--voice", voice, "--text-file", txtFile, "--out", out, `--rate=${rate}`, `--pitch=${pitch}`], {
-    env: ENV, timeout: 300_000,
-  });
-  await fs.rm(txtFile, { force: true });
-  if (r.code !== 0) throw new Error("edge-tts gagal: " + tailErr(r.stderr));
+  try {
+    const r = await run([PY, worker, "--voice", voice, "--text-file", txtFile, "--out", out, `--rate=${rate}`, `--pitch=${pitch}`], {
+      env: ENV, timeout: 300_000,
+    });
+    if (r.code === 0) return;
+    // edge-tts gagal — coba Piper offline sekali sebelum menyerah
+    const model = resolvePiperVoice();
+    if (!model) throw new Error("edge-tts gagal: " + tailErr(r.stderr));
+    log(`[tts] edge-tts gagal — fallback Piper offline · ${path.basename(model)}… (rate/pitch tidak dipakai Piper)`);
+    const pw = path.join(process.cwd(), "worker", "piper_tts.py");
+    const pr = await run([PY, pw, "--model", model, "--text-file", txtFile, "--out", out], { env: ENV, timeout: 300_000 });
+    if (pr.code !== 0) throw new Error("edge-tts gagal: " + tailErr(r.stderr) + " | piper gagal: " + tailErr(pr.stderr));
+  } finally {
+    await fs.rm(txtFile, { force: true });
+  }
 }
 
 /** Render klip 9:16 + caption karaoke ala klipers (dipakai klip-ai & atur-manual).
