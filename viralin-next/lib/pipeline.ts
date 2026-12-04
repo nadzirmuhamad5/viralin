@@ -4,7 +4,7 @@ import { randomUUID } from "crypto";
 import { DATA, jobs, persist, type Clip, type Job, type Stage } from "./store";
 import { buildAss, DEFAULT_PRESET, type Word } from "./captions";
 import { runTool } from "./toolrun";
-import { ytdlpFetch, transcribe, fetchVttSubs, zaiChat, extractJson, ttsSynth, type Seg } from "./mediakit";
+import { ytdlpFetch, transcribe, fetchVttSubs, zaiChat, extractJson, ttsSynth, ttsEngine, type Seg } from "./mediakit";
 import { run, tailErr } from "./exec";
 import { FONTS_DIR, PY, ENV } from "./config";
 import { queueStats } from "./queue";
@@ -286,8 +286,9 @@ ${ev}
 async function makeClipIntro(opts: {
   segSrc: string; segDur: number; segs: Seg[]; start: number; end: number;
   dir: string; cid: string; log: (l: string) => void;
+  engine: "edge" | "piper" | "f5";
 }): Promise<{ path: string; dur: number } | null> {
-  const { segSrc, segDur, segs, start, end, dir, cid, log } = opts;
+  const { segSrc, segDur, segs, start, end, dir, cid, log, engine } = opts;
   const hook = hookForClip(segs, start, end);
   if (!hook) { log("[intro] tidak ada teks hook — lewati intro"); return null; }
   const frame = path.join(dir, `intro-frame-${cid}.jpg`);
@@ -305,12 +306,12 @@ async function makeClipIntro(opts: {
     if (!hasPerson) log("[intro] tidak ada orang di frame — intro teks saja");
     let hasAudio = false;
     try {
-      await ttsSynth(hook.sentence, "id-ID-ArdiNeural", ttsMp3, "+0%", log);
+      await ttsSynth(hook.sentence, "id-ID-ArdiNeural", ttsMp3, "+0%", log, "+0Hz", engine);
       hasAudio = true;
     } catch (e) {
       log(`[intro] TTS gagal, coba lagi sekali (${String((e as Error)?.message || e).slice(0, 80)})`);
       try {
-        await ttsSynth(hook.sentence, "id-ID-ArdiNeural", ttsMp3, "+0%", log);
+        await ttsSynth(hook.sentence, "id-ID-ArdiNeural", ttsMp3, "+0%", log, "+0Hz", engine);
         hasAudio = true;
       } catch (e2) {
         log(`[intro] TTS gagal — intro tanpa suara (${String((e2 as Error)?.message || e2).slice(0, 80)})`);
@@ -1003,7 +1004,7 @@ export async function runJob(job: Job): Promise<void> {
       let introDur = 0;
       const intro = await makeClipIntro({
         segSrc, segDur: p.end - p.start, segs, start: p.start, end: p.end,
-        dir, cid, log: (l) => pushLog(job, l),
+        dir, cid, log: (l) => pushLog(job, l), engine: ttsEngine(job.inputs),
       });
       if (intro) {
         const clipPath = path.join(dir, file);

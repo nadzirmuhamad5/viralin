@@ -286,10 +286,18 @@ export function resolvePiperVoice(): string | null {
   return null;
 }
 
+/** Normalisasi pilihan mesin suara dari form: nilai tidak valid → "edge". */
+export function ttsEngine(inputs?: Record<string, string>): "edge" | "piper" | "f5" {
+  const v = inputs?.tts;
+  return v === "piper" || v === "f5" ? v : "edge";
+}
+
 /** Sintesis TTS → file audio. Default edge-tts (online); engine "piper" pakai
  *  voice lokal offline — kalau tidak ada voice, fallback ke edge-tts.
+ *  Engine "f5" POST ke server F5-TTS (env F5_TTS_URL, OpenAI-compatible);
+ *  belum dikonfigurasi / gagal → fallback ke edge-tts.
  *  Edge-tts gagal → coba Piper sekali (kalau ada voice lokal), baru throw.
- *  Piper mengabaikan rate/pitch (prosody edge-tts). */
+ *  Piper dan F5 mengabaikan rate/pitch (prosody edge-tts). */
 export async function ttsSynth(
   text: string,
   voice: string,
@@ -297,7 +305,7 @@ export async function ttsSynth(
   rate = "+0%",
   log: (l: string) => void,
   pitch = "+0Hz",
-  engine: "edge" | "piper" = "edge"
+  engine: "edge" | "piper" | "f5" = "edge"
 ): Promise<void> {
   const txtFile = out + ".txt";
   await fs.writeFile(txtFile, text, "utf8");
@@ -314,6 +322,30 @@ export async function ttsSynth(
       await fs.rm(txtFile, { force: true });
       if (r.code !== 0) throw new Error("piper gagal: " + tailErr(r.stderr));
       return;
+    }
+  }
+  if (engine === "f5") {
+    const url = process.env.F5_TTS_URL || "";
+    if (url) {
+      log(`[tts] F5-TTS · ${url} · ${text.length} karakter… (rate/pitch tidak dipakai F5)`);
+      try {
+        const res = await fetch(`${url.replace(/\/$/, "")}/audio/speech`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model: "f5-tts", input: text, voice, response_format: "mp3" }),
+          signal: AbortSignal.timeout(300_000),
+        });
+        if (res.ok) {
+          await fs.writeFile(out, Buffer.from(await res.arrayBuffer()));
+          await fs.rm(txtFile, { force: true });
+          return;
+        }
+        log(`[tts] F5-TTS gagal (HTTP ${res.status}) — fallback ke edge-tts`);
+      } catch (e) {
+        log(`[tts] F5-TTS gagal (${String((e as Error)?.message || e).slice(0, 80)}) — fallback ke edge-tts`);
+      }
+    } else {
+      log("[tts] F5-TTS belum dikonfigurasi (env F5_TTS_URL kosong) — fallback ke edge-tts");
     }
   }
   const worker = path.join(process.cwd(), "worker", "tts.py");

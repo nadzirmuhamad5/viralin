@@ -173,7 +173,7 @@ export async function run(ctx: ToolCtx): Promise<void> {
         else {
           const mp3 = path.join(dir, `nar-${i}.mp3`);
           try {
-            await mk.ttsSynth(narr[i], voice, mp3, style.rate, log, style.pitch, inputs.tts === "piper" ? "piper" : "edge");
+            await mk.ttsSynth(narr[i], voice, mp3, style.rate, log, style.pitch, mk.ttsEngine(inputs));
             const d = await mk.probeDur(mp3);
             mp3s.push(mp3);
             delays.push(Math.round((acc + LEAD) * 1000));

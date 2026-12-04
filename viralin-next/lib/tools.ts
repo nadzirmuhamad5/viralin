@@ -33,6 +33,16 @@ const SOURCE_FIELD: ToolField = {
   hint: "YouTube kena bot-check? Paste isi cookies.txt di bagian Cookies di bawah (lihat panduannya).",
 };
 
+const TTS_FIELD: ToolField = {
+  key: "tts", label: "Mesin suara", type: "select", default: "edge",
+  options: [
+    { value: "edge", label: "Edge TTS (online, suara Indonesia)" },
+    { value: "piper", label: "Piper offline (butuh voice di server)" },
+    { value: "f5", label: "F5-TTS (butuh server F5_TTS_URL)" },
+  ],
+  hint: "Piper jalan lokal tanpa internet; kalau tidak ada voice di server, otomatis fallback ke Edge TTS. F5-TTS butuh server F5-TTS (env F5_TTS_URL) — kalau belum ada, otomatis fallback ke Edge TTS.",
+};
+
 export const TOOLS: ToolDef[] = [
   {
     id: "klip-ai", name: "Analisis AI", icon: "🤖", group: "Kliping AI", badge: "GRATIS", live: true,
@@ -64,6 +74,7 @@ export const TOOLS: ToolDef[] = [
           { value: "ya", label: "Ya — hapus jeda senyap (auto-editor)" },
         ],
         hint: "Butuh auto-editor di server. Klip di-render ulang tanpa bagian senyap; kalau gagal, klip asli tetap dipakai." },
+      TTS_FIELD,
     ],
   },
   {
@@ -95,12 +106,7 @@ export const TOOLS: ToolDef[] = [
           { value: "en-US-AndrewMultilingualNeural", label: "Andrew — multibahasa" },
           { value: "en-US-AvaMultilingualNeural", label: "Ava — multibahasa" },
         ] },
-      { key: "tts", label: "Mesin suara", type: "select", default: "edge",
-        options: [
-          { value: "edge", label: "Edge TTS (online, suara Indonesia)" },
-          { value: "piper", label: "Piper offline (butuh voice di server)" },
-        ],
-        hint: "Piper jalan lokal tanpa internet; kalau tidak ada voice di server, otomatis fallback ke Edge TTS." },
+      TTS_FIELD,
       { key: "bg", label: "Background", type: "select", default: "ai",
         options: [
           { value: "campur", label: "Campur: B-Roll + Gambar AI + Remotion" }, { value: "stickman", label: "Stickman How-To (vector + langkah)" }, { value: "stickman-story", label: "Stickman Story (cerita narasi)" }, { value: "ai", label: "Gambar AI (ikut provider aktif)" }, { value: "gradient", label: "Gradient polos" },
@@ -177,6 +183,7 @@ export const TOOLS: ToolDef[] = [
           { value: "en-US-AndrewMultilingualNeural", label: "Andrew — multibahasa" },
           { value: "en-US-AvaMultilingualNeural", label: "Ava — multibahasa" },
         ] },
+      TTS_FIELD,
     ],
   },
   {
@@ -194,6 +201,7 @@ export const TOOLS: ToolDef[] = [
           { value: "en-US-AndrewMultilingualNeural", label: "Andrew — multibahasa" },
           { value: "en-US-AvaMultilingualNeural", label: "Ava — multibahasa" },
         ], hint: "dibacakan cepat +12% — pace khas shorts rage bait" },
+      TTS_FIELD,
     ],
   },
   {
@@ -244,12 +252,7 @@ export const TOOLS: ToolDef[] = [
           { value: "id-ID-ArdiNeural", label: "Ardi — Pria 🇮🇩" },
           { value: "id-ID-GadisNeural", label: "Gadis — Wanita 🇮🇩" },
         ] },
-      { key: "tts", label: "Mesin suara", type: "select", default: "edge",
-        options: [
-          { value: "edge", label: "Edge TTS (online, suara Indonesia)" },
-          { value: "piper", label: "Piper offline (butuh voice di server)" },
-        ],
-        hint: "Piper jalan lokal tanpa internet; kalau tidak ada voice di server, otomatis fallback ke Edge TTS." },
+      TTS_FIELD,
       { key: "vostyle", label: "Gaya voice-over", type: "select", default: "netral",
         options: [
           { value: "netral", label: "Netral — jelas & santai" },

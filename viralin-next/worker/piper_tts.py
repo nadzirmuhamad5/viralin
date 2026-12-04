@@ -15,6 +15,8 @@ def main() -> None:
     ap.add_argument("--model", required=True)
     ap.add_argument("--text-file", required=True)
     ap.add_argument("--out", required=True)
+    # default 0.85: ~154 wpm (pace berita natural); 0.80 terlalu cepat (~161 wpm).
+    ap.add_argument("--length-scale", type=float, default=0.85)
     a = ap.parse_args()
     with open(a.text_file, encoding="utf-8") as f:
         text = f.read().strip()
@@ -25,6 +27,7 @@ def main() -> None:
         wav = os.path.join(td, "out.wav")
         with open(a.text_file, encoding="utf-8") as stdin:
             p = subprocess.run([sys.executable, "-m", "piper", "--model", a.model,
+                                "--length-scale", str(a.length_scale),
                                 "--output_file", wav],
                                stdin=stdin, capture_output=True, text=True)
         if p.returncode != 0 or not os.path.exists(wav):

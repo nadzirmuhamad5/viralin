@@ -573,7 +573,7 @@ export async function run(ctx: ToolCtx): Promise<void> {
   let voBytes = 0;
   for (let a = 1; a <= 3; a++) {
     try {
-      await mk.ttsSynth(teksVo, voice, speech, "+0%", log);
+      await mk.ttsSynth(teksVo, voice, speech, "+0%", log, "+0Hz", mk.ttsEngine(inputs));
       voBytes = (await fs.stat(speech)).size;
       break;
     } catch (e) {

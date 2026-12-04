@@ -193,7 +193,7 @@ export async function run(ctx: ToolCtx): Promise<void> {
   const durs: number[] = [];
   for (let i = 0; i < scenes.length; i++) {
     const a = path.join(dir, `speech-${i}.mp3`);
-    await mk.ttsSynth(scenes[i].sc.text, voice, a, RATE, log);
+    await mk.ttsSynth(scenes[i].sc.text, voice, a, RATE, log, "+0Hz", mk.ttsEngine(inputs));
     audios.push(a);
     durs.push(await mk.probeDur(a));
     log(`[tts] scene ${i + 1}/${scenes.length} = ${durs[i].toFixed(2)}s`);
