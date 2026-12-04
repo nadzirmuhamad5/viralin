@@ -15,7 +15,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--in", dest="inp", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--outline", type=int, default=10, help="tebal outline putih (px)")
+    ap.add_argument("--outline", type=int, default=6, help="tebal outline putih (px)")
     ap.add_argument("--tight", action="store_true", help="potong canvas ke bbox subjek (buat overlay yang diposisikan dari bawah)")
     ap.add_argument("--min-frac", type=float, default=0.05, help="fraksi frame minimal untuk orang")
     a = ap.parse_args()
@@ -27,7 +27,7 @@ def main() -> None:
     w, h = img.size
     print(f"[cutout] {a.inp} {w}x{h}", file=sys.stderr)
 
-    session = new_session("u2net")
+    session = new_session("u2net_human_seg")
     cut = remove(img, session=session)
     if cut.mode != "RGBA":
         cut = cut.convert("RGBA")
