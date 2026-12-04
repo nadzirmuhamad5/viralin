@@ -122,16 +122,34 @@ async function buildCampurBg(
   const pub = path.join(process.cwd(), "public");
   const pub1 = path.join(pub, `campur-${jobId}-1.mp4`);
   const pub2 = path.join(pub, `campur-${jobId}-2.mp4`);
+  const pubImg = path.join(pub, `campur-${jobId}-img.png`);
   await fs.copyFile(seg1, pub1);
   await fs.copyFile(seg2, pub2);
+  await fs.copyFile(img, pubImg);
   invalidateBundleCache(); // bundle lama tidak berisi file per-job yang baru disalin
   try {
     const seg0 = path.join(dir, "mix-0.mp4");
-    await renderRemotion("OceanVector", {
-      text: shortTitle(seg1Text, sperma), hook: showHook ? hookLines(naskah) : [],
-      frames: Math.max(Math.round(d1 * 30), 30),
-      titleFrom: hasIntro ? 90 : undefined, titleUntil: hasIntro ? 210 : 120,
-    }, seg0, log);
+    if (showHook) {
+      // intro kinetik: hook per kata di atas gambar AI subjek (bukan scene
+      // vector) — timing kata dijepit ke 0–2,7 dtk supaya semua kata sempat
+      // muncul sebelum hook hilang di frame 90.
+      const hookWords = hookWordsTimed(words);
+      const lastStart = hookWords.length ? hookWords[hookWords.length - 1].start : 0;
+      const fit = lastStart > 2.7 ? 2.7 / lastStart : 1;
+      await renderRemotion("KineticHook", {
+        hookWords: hookWords.map((w) => ({ ...w, start: w.start * fit, end: w.end * fit })),
+        bg: `campur-${jobId}-img.png`,
+        text: shortTitle(seg1Text, sperma),
+        frames: Math.max(Math.round(d1 * 30), 30),
+        titleFrom: 90, titleUntil: 210,
+      }, seg0, log);
+    } else {
+      await renderRemotion("OceanVector", {
+        text: shortTitle(seg1Text, sperma), hook: [],
+        frames: Math.max(Math.round(d1 * 30), 30),
+        titleFrom: hasIntro ? 90 : undefined, titleUntil: hasIntro ? 210 : 120,
+      }, seg0, log);
+    }
     const seg1r = path.join(dir, "mix-1r.mp4");
     await renderRemotion("KontenMix", { text: shortTitle(seg2Text, sperma), frames: Math.max(Math.round(d2 * 30), 30), bg: `campur-${jobId}-1.mp4`, titleUntil: 120 }, seg1r, log);
     const seg2r = path.join(dir, "mix-2r.mp4");
@@ -144,6 +162,7 @@ async function buildCampurBg(
   } finally {
     await fs.rm(pub1, { force: true }).catch(() => undefined);
     await fs.rm(pub2, { force: true }).catch(() => undefined);
+    await fs.rm(pubImg, { force: true }).catch(() => undefined);
   }
 }
 
@@ -364,6 +383,24 @@ function hookLines(naskah: string): string[] {
   }
   if (cur && lines.length < 3) lines.push(cur);
   return lines;
+}
+
+/** Kata hook (kalimat substansial pertama, aturan sama seperti hookLines)
+ *  beserta timing TTS-nya — buat intro kinetik per kata. Dibatasi 12 kata. */
+function hookWordsTimed(words: Word[]): { word: string; start: number; end: number }[] {
+  const sentences: Word[][] = [];
+  let cur: Word[] = [];
+  for (const w of words) {
+    cur.push(w);
+    if (/[.!?]$/.test(w.word)) { sentences.push(cur); cur = []; }
+  }
+  if (cur.length) sentences.push(cur);
+  const first = sentences.find((s) => s.map((w) => w.word).join(" ").trim().length >= 8)
+    || sentences[0] || [];
+  return first.slice(0, 12).map((w) => ({
+    word: w.word.replace(/[.!?,;:]+$/g, "").toUpperCase(),
+    start: w.start, end: w.end,
+  })).filter((w) => w.word.length > 0);
 }
 
 export async function run(ctx: ToolCtx): Promise<void> {

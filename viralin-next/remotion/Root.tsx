@@ -5,6 +5,7 @@ import type { CalculateMetadataFunction } from "remotion";
 import { Composition } from "remotion";
 import { MotionStudio } from "./MotionStudio";
 import { KontenMix, type KontenMixProps } from "./KontenMix";
+import { KineticHook, type KineticHookProps } from "./KineticHook";
 import { OceanVector, type OceanVectorProps } from "./OceanVector";
 import { StickmanHowTo, type StickmanHowToProps } from "./StickmanHowTo";
 import { StickmanStory, type StickmanStoryProps } from "./StickmanStory";
@@ -32,6 +33,14 @@ export const calculateKontenMixDuration: CalculateMetadataFunction<KontenMixProp
 
 /** Durasi scene vector segmen 1 campur = props.frames (30fps). */
 export const calculateOceanVectorDuration: CalculateMetadataFunction<OceanVectorProps> = ({ props }) => ({
+  durationInFrames: Math.max(Math.round(props.frames || 90), 30),
+  fps: MOTION_FPS,
+  width: 540,
+  height: 960,
+});
+
+/** Durasi intro kinetik segmen 1 campur = props.frames (30fps). */
+export const calculateKineticHookDuration: CalculateMetadataFunction<KineticHookProps> = ({ props }) => ({
   durationInFrames: Math.max(Math.round(props.frames || 90), 30),
   fps: MOTION_FPS,
   width: 540,
@@ -86,6 +95,16 @@ export const RemotionRoot: React.FC = () => {
         height={960}
         defaultProps={{ text: "TEKS", hook: [], frames: 180 }}
         calculateMetadata={calculateOceanVectorDuration}
+      />
+      <Composition
+        id="KineticHook"
+        component={KineticHook}
+        durationInFrames={180}
+        fps={MOTION_FPS}
+        width={540}
+        height={960}
+        defaultProps={{ hookWords: [], text: "TEKS", frames: 180 }}
+        calculateMetadata={calculateKineticHookDuration}
       />
       <Composition
         id="StickmanHowTo"
