@@ -11,6 +11,8 @@ export type ToolField = {
   options?: Array<{ value: string; label: string }>;
   required?: boolean;
   default?: string;
+  min?: number;
+  max?: number;
   hint?: string;
 };
 
@@ -63,11 +65,12 @@ export const TOOLS: ToolDef[] = [
         ],
         hint: "Jenis konten dipakai LLM untuk memilih momen. Otomatis menebak dari kata-kata di transkrip." },
       { key: "min_score", label: "Skor viral min (1–10)", type: "number", default: "7",
+        min: 1, max: 10,
         hint: "Momen di bawah skor ini tidak diambil. Kalau tidak ada yang mencapai, ambil 3 skor tertinggi." },
-      { key: "max_clips", label: "Maks klip", type: "number", default: "6",
+      { key: "max_clips", label: "Maks klip", type: "number", default: "6", min: 1,
         hint: "Maksimal klip yang dibuat per video." },
-      { key: "min_dur", label: "Durasi klip min (detik)", type: "number", default: "15" },
-      { key: "max_dur", label: "Durasi klip maks (detik)", type: "number", default: "45" },
+      { key: "min_dur", label: "Durasi klip min (detik)", type: "number", default: "15", min: 5, max: 120 },
+      { key: "max_dur", label: "Durasi klip maks (detik)", type: "number", default: "45", min: 15, max: 300 },
       { key: "silence", label: "Potong bagian senyap", type: "select", default: "tidak",
         options: [
           { value: "tidak", label: "Tidak — klip apa adanya" },

@@ -149,6 +149,8 @@ export default function ToolRunner({ tool }: { tool: ToolDef }) {
     return (
       <input
         type={f.type === "number" ? "number" : "text"}
+        min={f.min}
+        max={f.max}
         placeholder={f.placeholder}
         value={formVals[f.key] || ""}
         onChange={(e) => setFormVals((v) => ({ ...v, [f.key]: e.target.value }))}

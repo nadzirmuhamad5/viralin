@@ -78,6 +78,36 @@ export async function POST(req: Request) {
     return Response.json({ error: "URL http(s) wajib diisi" }, { status: 400 });
   }
 
+  // Validasi rentang angka klip-ai — samakan batas pipeline (lib/pipeline.ts clipSettings).
+  // Tanpa ini nilai ngawur lolos (200) lalu diam-diam di-clamp (skor 99 → 10, min 60/maks 10 → 60/60).
+  // max_clips sengaja TANPA batas atas (desain pipeline) — hanya ditegakkan >= 1.
+  if (tool === "klip-ai") {
+    const num = (key: string) => {
+      const v = inputs[key];
+      if (v === undefined || v.trim() === "") return undefined;
+      const n = Number(v);
+      return Number.isFinite(n) ? n : NaN;
+    };
+    const bad = (msg: string) => Response.json({ error: msg }, { status: 400 });
+    const score = num("min_score");
+    if (score !== undefined && (Number.isNaN(score) || score < 1 || score > 10))
+      return bad("Skor viral min harus 1–10");
+    const minDur = num("min_dur");
+    if (minDur !== undefined && (Number.isNaN(minDur) || minDur < 5 || minDur > 120))
+      return bad("Durasi klip min harus 5–120 detik");
+    const maxDur = num("max_dur");
+    if (maxDur !== undefined && (Number.isNaN(maxDur) || maxDur < 15 || maxDur > 300))
+      return bad("Durasi klip maks harus 15–300 detik");
+    if (
+      minDur !== undefined && maxDur !== undefined &&
+      !Number.isNaN(minDur) && !Number.isNaN(maxDur) && minDur > maxDur
+    )
+      return bad("Durasi klip min tidak boleh lebih dari maks");
+    const maxClips = num("max_clips");
+    if (maxClips !== undefined && (Number.isNaN(maxClips) || maxClips < 1))
+      return bad("Maks klip harus >= 1");
+  }
+
   const job = createJob(url, preset, tool, inputs);
   await persist(job); // job harus sudah persist sebelum masuk antrian
   // Jalankan pipeline di background lewat antrian konkurensi — client polling via GET /api/jobs/<id>
