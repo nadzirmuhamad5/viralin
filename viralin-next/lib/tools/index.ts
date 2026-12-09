@@ -6,6 +6,7 @@
 import type { ToolCtx } from "./_shared";
 import { run as seamlessLoop } from "./seamless-loop";
 import { run as motionStudio } from "./motion-studio";
+import { run as storyStudio } from "./story-studio";
 import { run as kontenTempel } from "./konten-tempel";
 import { run as rageBait } from "./ragebait";
 import { run as titleOptimizer } from "./title-optimizer";
@@ -17,6 +18,7 @@ export type { ToolCtx, Log } from "./_shared";
 export const TOOL_RUNNERS: Record<string, (ctx: ToolCtx) => Promise<void>> = {
   "seamless-loop": seamlessLoop,
   "motion-studio": motionStudio,
+  "story-studio": storyStudio,
   "konten-tempel": kontenTempel,
   ragebait: rageBait,
   "title-optimizer": titleOptimizer,
